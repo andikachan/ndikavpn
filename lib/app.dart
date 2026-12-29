@@ -8,6 +8,7 @@ import 'core/state/vpn_controller.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/app_tokens.dart';
 import 'core/widgets/liquid_glass.dart';
+import 'core/widgets/tv_cursor_overlay.dart';
 import 'features/home/home_screen.dart';
 import 'features/logs/logs_screen.dart';
 import 'features/profiles/profiles_screen.dart';
@@ -88,6 +89,23 @@ class _NdikaVpnAppState extends State<NdikaVpnApp>
               brightness: brightness,
               accent: accent,
             ),
+            builder: (context, child) {
+              return ListenableBuilder(
+                listenable: Listenable.merge(<Listenable>[
+                  widget.settings,
+                  widget.vpn,
+                ]),
+                builder: (context, _) {
+                  final mode = widget.settings.settings.tvCursorMode;
+                  final cursorEnabled = mode == 'on' ||
+                      (mode == 'auto' && widget.vpn.isAndroidTv);
+                  return TvCursorOverlay(
+                    enabled: cursorEnabled,
+                    child: child ?? const SizedBox.shrink(),
+                  );
+                },
+              );
+            },
             home: _MainShell(
               currentIndex: _tabIndex,
               onSelectTab: (i) => setState(() => _tabIndex = i),

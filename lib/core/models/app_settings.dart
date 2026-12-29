@@ -39,6 +39,7 @@ class AppSettings {
   final String shareNetUser;
   final String shareNetPass;
   final bool privacyAccepted;
+  final String tvCursorMode; // auto | on | off
 
   const AppSettings({
     this.themeMode = 'system',
@@ -79,6 +80,7 @@ class AppSettings {
     this.shareNetUser = '',
     this.shareNetPass = '',
     this.privacyAccepted = false,
+    this.tvCursorMode = 'auto',
   });
 
   AppSettings copyWith({
@@ -120,6 +122,7 @@ class AppSettings {
     String? shareNetUser,
     String? shareNetPass,
     bool? privacyAccepted,
+    String? tvCursorMode,
   }) {
     return AppSettings(
       themeMode: themeMode ?? this.themeMode,
@@ -161,6 +164,7 @@ class AppSettings {
       shareNetUser: shareNetUser ?? this.shareNetUser,
       shareNetPass: shareNetPass ?? this.shareNetPass,
       privacyAccepted: privacyAccepted ?? this.privacyAccepted,
+      tvCursorMode: tvCursorMode ?? this.tvCursorMode,
     );
   }
 
@@ -203,6 +207,7 @@ class AppSettings {
         'shareNetUser': shareNetUser,
         'shareNetPass': shareNetPass,
         'privacyAccepted': privacyAccepted,
+        'tvCursorMode': tvCursorMode,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
@@ -254,5 +259,6 @@ class AppSettings {
         shareNetUser: json['shareNetUser'] as String? ?? '',
         shareNetPass: json['shareNetPass'] as String? ?? '',
         privacyAccepted: json['privacyAccepted'] as bool? ?? false,
+        tvCursorMode: json['tvCursorMode'] as String? ?? 'auto',
       );
 }

@@ -1,9 +1,12 @@
 package xyz.ndika.vpn
 
 import android.app.Activity
+import android.app.UiModeManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.ConnectivityManager
 import android.net.Uri
 import android.net.VpnService
@@ -197,6 +200,7 @@ class VpnEngineBridge(
             }
             "getShareNetStatus" -> result.success(ShareNetManager.status())
             "getWifiGatewayIp" -> result.success(detectWifiGatewayIp())
+            "isAndroidTv" -> result.success(checkIsAndroidTv())
             "openHotspotSettings" -> {
                 val tried = runCatching {
                     activity.startActivity(Intent("android.settings.TETHER_SETTINGS"))
@@ -265,6 +269,15 @@ class VpnEngineBridge(
     fun onVpnPermissionResult(granted: Boolean) {
         pendingVpnResult?.success(granted)
         pendingVpnResult = null
+    }
+
+    private fun checkIsAndroidTv(): Boolean {
+        val uiModeManager = activity.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
+        val isTvMode = uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
+        val pm = activity.packageManager
+        val hasLeanback = pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+        val hasTvType = pm.hasSystemFeature("android.hardware.type.television")
+        return isTvMode || hasLeanback || hasTvType
     }
 
     @Suppress("DEPRECATION")

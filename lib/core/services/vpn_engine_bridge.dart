@@ -144,6 +144,14 @@ class VpnEngineBridge {
     }
   }
 
+  Future<bool> isAndroidTv() async {
+    try {
+      return await _methods.invokeMethod<bool>('isAndroidTv') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<bool> openHotspotSettings() async {
     try {
       return await _methods.invokeMethod<bool>('openHotspotSettings') ?? false;

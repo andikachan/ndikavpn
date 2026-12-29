@@ -19,6 +19,7 @@ class VpnController extends ChangeNotifier {
   final List<double> _rxHistory = List<double>.filled(28, 0, growable: true);
   final List<double> _txHistory = List<double>.filled(28, 0, growable: true);
   String _hardwareId = 'Loading...';
+  bool _isAndroidTv = false;
   StreamSubscription<Map<String, dynamic>>? _sub;
   Timer? _durationTimer;
   DateTime? _connectedSince;
@@ -37,6 +38,7 @@ class VpnController extends ChangeNotifier {
   List<double> get rxHistory => List<double>.unmodifiable(_rxHistory);
   List<double> get txHistory => List<double>.unmodifiable(_txHistory);
   String get hardwareId => _hardwareId;
+  bool get isAndroidTv => _isAndroidTv;
   VpnEngineBridge get bridge => _bridge;
 
   Future<void> init() async {
@@ -44,6 +46,7 @@ class VpnController extends ChangeNotifier {
         level: LogLevel.essential);
     final available = await _bridge.isEngineAvailable();
     _hardwareId = await _bridge.getHardwareId();
+    _isAndroidTv = await _bridge.isAndroidTv();
     _telemetry = _telemetry.copyWith(nativeEngineAvailable: available);
     _logs.info(
       'ENGINE',

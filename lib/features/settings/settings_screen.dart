@@ -208,6 +208,59 @@ class SettingsScreen extends StatelessWidget {
                             }
                           },
                         ),
+                        const SizedBox(height: 12),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: <Widget>[
+                            Text(
+                              l.t('Kursor Remote TV', 'TV Remote Cursor'),
+                              style: TextStyle(color: p.textPrimary),
+                            ),
+                            Text(
+                              vpn.isAndroidTv
+                                  ? l.t('TV terdeteksi', 'TV detected')
+                                  : l.t('Non-TV', 'Non-TV'),
+                              style: TextStyle(
+                                color: p.textSecondary,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        CupertinoSlidingSegmentedControl<String>(
+                          groupValue: s.tvCursorMode,
+                          children: <String, Widget>{
+                            'auto': Text(
+                              l.t('Otomatis', 'Auto'),
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                            'on': Text(
+                              l.t('Aktif', 'On'),
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                            'off': Text(
+                              l.t('Nonaktif', 'Off'),
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          },
+                          onValueChanged: (v) {
+                            if (v != null) {
+                              settings.update((c) => c.copyWith(tvCursorMode: v));
+                            }
+                          },
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          l.t(
+                            'D-pad untuk gerak • OK untuk klik • Tahan ▲/▼ di tepi layar untuk gulir.',
+                            'D-pad to move • OK to click • Hold ▲/▼ at screen edge to scroll.',
+                          ),
+                          style: TextStyle(
+                            color: p.textSecondary,
+                            fontSize: 11,
+                          ),
+                        ),
                       ],
                     ),
                   ),
