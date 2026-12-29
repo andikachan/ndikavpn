@@ -9,13 +9,17 @@ import '../models/vpn_profile.dart';
 /// Sensitive credentials backup/keys use Android Keystore via FlutterSecureStorage.
 class StorageService {
   static const _kProfiles = 'ndika_profiles_v1';
+  static const _kProfilesFallback = 'ndika_profiles_fallback_v1';
   static const _kActiveProfileId = 'ndika_active_profile_v1';
   static const _kSubscriptions = 'ndika_subscriptions_v1';
   static const _kSettings = 'ndika_settings_v1';
   static const _kRoutingRules = 'ndika_routing_rules_v1';
 
   final FlutterSecureStorage _secure = const FlutterSecureStorage(
-    aOptions: AndroidOptions(encryptedSharedPreferences: true),
+    aOptions: AndroidOptions(
+      encryptedSharedPreferences: true,
+      resetOnError: true,
+    ),
   );
 
   Future<SharedPreferences> get _prefs => SharedPreferences.getInstance();
@@ -36,23 +40,49 @@ class StorageService {
     await p.setString(_kSettings, jsonEncode(settings.toJson()));
   }
 
+  List<VpnProfile> _decodeProfiles(String raw) {
+    final list = jsonDecode(raw) as List<dynamic>;
+    return list
+        .whereType<Map>()
+        .map((e) => VpnProfile.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
   Future<List<VpnProfile>> loadProfiles() async {
     try {
       final raw = await _secure.read(key: _kProfiles);
-      if (raw == null || raw.isEmpty) return const <VpnProfile>[];
-      final list = jsonDecode(raw) as List<dynamic>;
-      return list
-          .whereType<Map>()
-          .map((e) => VpnProfile.fromJson(Map<String, dynamic>.from(e)))
-          .toList();
+      if (raw != null && raw.isNotEmpty) {
+        return _decodeProfiles(raw);
+      }
     } catch (_) {
-      return const <VpnProfile>[];
+      // Fall through to SharedPreferences fallback when Android Keystore fails.
     }
+    try {
+      final p = await _prefs;
+      final fallback = p.getString(_kProfilesFallback);
+      if (fallback != null && fallback.isNotEmpty) {
+        return _decodeProfiles(fallback);
+      }
+    } catch (_) {}
+    return const <VpnProfile>[];
   }
 
   Future<void> saveProfiles(List<VpnProfile> profiles) async {
     final encoded = jsonEncode(profiles.map((e) => e.toJson()).toList());
-    await _secure.write(key: _kProfiles, value: encoded);
+    // Always keep a fallback copy if Keystore/EncryptedSharedPreferences throws.
+    var savedSecure = false;
+    try {
+      await _secure.write(key: _kProfiles, value: encoded);
+      savedSecure = true;
+    } catch (_) {
+      savedSecure = false;
+    }
+    final p = await _prefs;
+    if (savedSecure) {
+      await p.remove(_kProfilesFallback);
+    } else {
+      await p.setString(_kProfilesFallback, encoded);
+    }
   }
 
   Future<String?> loadActiveProfileId() async {

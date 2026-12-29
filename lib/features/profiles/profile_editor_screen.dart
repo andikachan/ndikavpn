@@ -43,6 +43,7 @@ class _ProfileEditorScreenState extends State<ProfileEditorScreen> {
   String _payloadMethod = 'none';
   bool _allowInsecure = false;
   bool _enableMux = false;
+  bool _saving = false;
   String? _jsonStatus;
 
   @override
@@ -91,45 +92,90 @@ class _ProfileEditorScreenState extends State<ProfileEditorScreen> {
   }
 
   Future<void> _save() async {
-    final now = DateTime.now();
-    final existing = widget.existing;
-    final profile = (existing ??
-            VpnProfile(
-              id: 'p_${now.microsecondsSinceEpoch}',
-              name: '',
-              protocol: _protocol,
-              host: '',
-              port: 443,
-              createdAt: now,
-              updatedAt: now,
-            ))
-        .copyWith(
-      name: _name.text.trim().isEmpty
-          ? '${_protocol.displayName} ${_host.text.trim()}'
-          : _name.text.trim(),
-      protocol: existing?.isLocked == true ? existing!.protocol : _protocol,
-      host: _host.text.trim(),
-      port: int.tryParse(_port.text.trim()) ?? 443,
-      username: _user.text.trim(),
-      password: _pass.text,
-      uuid: _uuid.text.trim(),
-      network: _network,
-      security: _security,
-      sni: _sni.text.trim(),
-      path: _path.text.trim(),
-      hostHeader: _hostHeader.text.trim(),
-      payload: _payload.text,
-      remoteProxy: _remoteProxy.text.trim(),
-      payloadMethod: _payloadMethod,
-      realityPublicKey: _realityPbk.text.trim(),
-      realityShortId: _realitySid.text.trim(),
-      rawConfig: _rawConfig.text,
-      allowInsecure: _allowInsecure,
-      enableMux: _enableMux,
-      updatedAt: now,
-    );
-    await widget.profiles.upsertProfile(profile, select: true);
-    if (mounted) Navigator.pop(context);
+    if (_saving) return;
+    final host = _host.text.trim();
+    final raw = _rawConfig.text.trim();
+    final needsHost = _protocol != VpnProtocol.openvpn &&
+        _protocol != VpnProtocol.psiphon;
+    if (needsHost && host.isEmpty && raw.isEmpty) {
+      await showCupertinoDialog<void>(
+        context: context,
+        builder: (ctx) => CupertinoAlertDialog(
+          title: const Text('Data Belum Lengkap'),
+          content: const Text('Isi Host / IP server (atau Raw Config) terlebih dahulu.'),
+          actions: <Widget>[
+            CupertinoDialogAction(
+              isDefaultAction: true,
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
+    setState(() => _saving = true);
+    try {
+      final now = DateTime.now();
+      final existing = widget.existing;
+      final defaultName = host.isNotEmpty
+          ? '${_protocol.displayName} $host'
+          : '${_protocol.displayName} Profile';
+      final profile = (existing ??
+              VpnProfile(
+                id: 'p_${now.microsecondsSinceEpoch}',
+                name: '',
+                protocol: _protocol,
+                host: '',
+                port: 443,
+                createdAt: now,
+                updatedAt: now,
+              ))
+          .copyWith(
+        name: _name.text.trim().isEmpty ? defaultName : _name.text.trim(),
+        protocol: existing?.isLocked == true ? existing!.protocol : _protocol,
+        host: host,
+        port: int.tryParse(_port.text.trim()) ?? 443,
+        username: _user.text.trim(),
+        password: _pass.text,
+        uuid: _uuid.text.trim(),
+        network: _network,
+        security: _security,
+        sni: _sni.text.trim(),
+        path: _path.text.trim(),
+        hostHeader: _hostHeader.text.trim(),
+        payload: _payload.text,
+        remoteProxy: _remoteProxy.text.trim(),
+        payloadMethod: _payloadMethod,
+        realityPublicKey: _realityPbk.text.trim(),
+        realityShortId: _realitySid.text.trim(),
+        rawConfig: _rawConfig.text,
+        allowInsecure: _allowInsecure,
+        enableMux: _enableMux,
+        updatedAt: now,
+      );
+      await widget.profiles.upsertProfile(profile, select: true);
+      if (mounted) Navigator.of(context).pop();
+    } catch (e) {
+      if (mounted) {
+        setState(() => _saving = false);
+        await showCupertinoDialog<void>(
+          context: context,
+          builder: (ctx) => CupertinoAlertDialog(
+            title: const Text('Gagal Menyimpan'),
+            content: Text('$e'),
+            actions: <Widget>[
+              CupertinoDialogAction(
+                isDefaultAction: true,
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('OK'),
+              ),
+            ],
+          ),
+        );
+      }
+    }
   }
 
   @override
@@ -143,10 +189,12 @@ class _ProfileEditorScreenState extends State<ProfileEditorScreen> {
       navigationBar: CupertinoNavigationBar(
         middle: Text(widget.existing == null ? 'Profil Baru' : 'Edit Profil'),
         trailing: CupertinoButton(
-          padding: EdgeInsets.zero,
-          onPressed: _save,
-          child: const Text('Simpan',
-              style: TextStyle(fontWeight: FontWeight.w600)),
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          onPressed: _saving ? null : _save,
+          child: _saving
+              ? const CupertinoActivityIndicator(radius: 9)
+              : const Text('Simpan',
+                  style: TextStyle(fontWeight: FontWeight.w600)),
         ),
       ),
       child: LiquidGlassMeshBackground(
@@ -393,6 +441,14 @@ class _ProfileEditorScreenState extends State<ProfileEditorScreen> {
                   ),
                 ],
               ],
+              const SizedBox(height: 18),
+              LiquidGlassButton(
+                label: 'Simpan Profil',
+                icon: CupertinoIcons.checkmark_alt,
+                primary: true,
+                busy: _saving,
+                onPressed: _save,
+              ),
             ],
           ),
         ),
