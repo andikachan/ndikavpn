@@ -119,17 +119,70 @@ class _ShareNetScreenState extends State<ShareNetScreen> {
     }
   }
 
+  Future<void> _reconnectVpn() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final rawPort = int.tryParse(_portCtrl.text.trim()) ?? 10809;
+      final port = rawPort == 10808 ? 10809 : rawPort.clamp(1024, 65530);
+      await widget.settings.update((c) => c.copyWith(
+            shareNetEnabled: true,
+            shareNetHttpPort: port,
+            shareNetUser: _userCtrl.text.trim(),
+            shareNetPass: _passCtrl.text,
+          ));
+      if (widget.vpn.telemetry.status.isActive) {
+        await widget.vpn.disconnect();
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+      final res = await widget.vpn.connect();
+      if (!res.ok) {
+        widget.logs.info('SHARENET', 'Gagal menghubungkan VPN: ${res.message}');
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      await _refreshStatus();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   void _copy(String text, String label) {
     if (text.isEmpty) return;
     Clipboard.setData(ClipboardData(text: text));
     widget.logs.info('SHARENET', '$label disalin: $text');
   }
 
+  Widget _checkRow(GlassPalette p, bool done, String text) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: <Widget>[
+          Icon(
+            done ? CupertinoIcons.checkmark_circle_fill : CupertinoIcons.circle,
+            size: 18,
+            color: done ? AppTokens.connected : p.textTertiary,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(
+                fontSize: 13,
+                color: done ? p.textPrimary : p.textSecondary,
+                fontWeight: done ? FontWeight.w600 : FontWeight.w400,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = GlassPaletteScope.of(context);
     return ListenableBuilder(
-      listenable: widget.settings,
+      listenable: Listenable.merge(<Listenable>[widget.settings, widget.vpn]),
       builder: (context, _) {
         final s = widget.settings.settings;
         final running = _status['running'] as bool? ?? false;
@@ -140,6 +193,7 @@ class _ShareNetScreenState extends State<ShareNetScreen> {
         final clients = (_status['clients'] as num?)?.toInt() ?? 0;
         final iface = (_status['tetherInterface'] as String?) ?? '';
         final nativeXray = _status['nativeXrayLan'] as bool? ?? false;
+        final vpnActive = widget.vpn.telemetry.status.isActive;
         final isRootMode = s.shareNetMode == 'root';
         final hasCreds = s.shareNetBasicAuth &&
             (s.shareNetUser.isNotEmpty || s.shareNetPass.isNotEmpty);
@@ -150,6 +204,15 @@ class _ShareNetScreenState extends State<ShareNetScreen> {
                 host: ip,
                 port: socksPort,
                 fragment: 'ndikavpn-Hotspot',
+              ).toString()
+            : '';
+        final clientHttpUri = (!isRootMode && running && !nativeXray && ip.isNotEmpty)
+            ? Uri(
+                scheme: 'http',
+                userInfo: hasCreds ? '${s.shareNetUser}:${s.shareNetPass}' : '',
+                host: ip,
+                port: httpPort,
+                fragment: 'ndikavpn-HTTP',
               ).toString()
             : '';
 
@@ -363,53 +426,133 @@ class _ShareNetScreenState extends State<ShareNetScreen> {
                     ),
                   ),
 
-                  if (clientSocksUri.isNotEmpty) ...<Widget>[
+                  if (!isRootMode) ...<Widget>[
                     const SectionLabel('QR Client Mode (Full UDP • Netflix Aman)'),
                     LiquidGlassCard(
                       padding: const EdgeInsets.all(16),
-                      child: Column(
-                        children: <Widget>[
-                          Text(
-                            'Scan dari ndikavpn di HP/TV Android lain',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 14.5,
-                              fontWeight: FontWeight.w600,
-                              color: p.textPrimary,
+                      child: clientSocksUri.isNotEmpty
+                          ? Column(
+                              children: <Widget>[
+                                const StatusBadge(
+                                  text: 'SOCKS5 Native Xray Go • Full UDP',
+                                  color: AppTokens.connected,
+                                  icon: CupertinoIcons.checkmark_shield_fill,
+                                ),
+                                const SizedBox(height: 10),
+                                Text(
+                                  'Scan dari ndikavpn di HP/TV Android lain',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: p.textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Tanpa root & tanpa atur proxy Wi-Fi. Semua aplikasi (Netflix, game, UDP, DNS) masuk penuh lewat tunnel.',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: p.textSecondary,
+                                  ),
+                                ),
+                                const SizedBox(height: 14),
+                                Container(
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    color: CupertinoColors.white,
+                                    borderRadius: BorderRadius.circular(18),
+                                  ),
+                                  child: QrImageView(
+                                    data: clientSocksUri,
+                                    version: QrVersions.auto,
+                                    size: 190,
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                LiquidGlassButton(
+                                  label: 'Salin Link SOCKS5',
+                                  icon: CupertinoIcons.doc_on_doc,
+                                  primary: true,
+                                  onPressed: () =>
+                                      _copy(clientSocksUri, 'SOCKS5 URI'),
+                                ),
+                              ],
+                            )
+                          : Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: <Widget>[
+                                Text(
+                                  clientHttpUri.isNotEmpty
+                                      ? 'Mode Relay HTTP aktif (TCP saja)'
+                                      : 'QR Client Mode belum siap',
+                                  style: TextStyle(
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: p.textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                _checkRow(p, running || s.shareNetEnabled,
+                                    'Share Net aktif (Non-Root)'),
+                                _checkRow(p, ip.isNotEmpty,
+                                    'Hotspot Wi-Fi menyala & IP terdeteksi'),
+                                _checkRow(p, vpnActive && nativeXray,
+                                    'VPN Xray aktif di mode Native Go (Full UDP)'),
+                                if (clientHttpUri.isNotEmpty) ...<Widget>[
+                                  const SizedBox(height: 12),
+                                  Center(
+                                    child: Container(
+                                      padding: const EdgeInsets.all(10),
+                                      decoration: BoxDecoration(
+                                        color: CupertinoColors.white,
+                                        borderRadius: BorderRadius.circular(16),
+                                      ),
+                                      child: QrImageView(
+                                        data: clientHttpUri,
+                                        version: QrVersions.auto,
+                                        size: 155,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  LiquidGlassButton(
+                                    label: 'Salin Link HTTP Proxy',
+                                    icon: CupertinoIcons.doc_on_doc,
+                                    onPressed: () =>
+                                        _copy(clientHttpUri, 'HTTP URI'),
+                                  ),
+                                ],
+                                const SizedBox(height: 12),
+                                if (!running && !s.shareNetEnabled)
+                                  LiquidGlassButton(
+                                    label: 'Aktifkan Share Net',
+                                    icon: CupertinoIcons.power,
+                                    primary: true,
+                                    busy: _busy,
+                                    onPressed: () => _applyShareNet(true),
+                                  )
+                                else if (ip.isEmpty)
+                                  LiquidGlassButton(
+                                    label: 'Buka Setelan Hotspot HP',
+                                    icon: CupertinoIcons.wifi,
+                                    primary: true,
+                                    onPressed:
+                                        widget.vpn.bridge.openHotspotSettings,
+                                  )
+                                else
+                                  LiquidGlassButton(
+                                    label: vpnActive
+                                        ? 'Hubungkan Ulang VPN (Aktifkan QR SOCKS5)'
+                                        : 'Hubungkan VPN Sekarang',
+                                    icon: CupertinoIcons.arrow_2_circlepath,
+                                    primary: true,
+                                    busy: _busy,
+                                    onPressed: _reconnectVpn,
+                                  ),
+                              ],
                             ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Tanpa root & tanpa atur proxy Wi-Fi. Semua aplikasi (Netflix, game, UDP, DNS) masuk penuh lewat tunnel.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: p.textSecondary,
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                          Container(
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: CupertinoColors.white,
-                              borderRadius: BorderRadius.circular(18),
-                            ),
-                            child: QrImageView(
-                              data: clientSocksUri,
-                              version: QrVersions.auto,
-                              size: 185,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          LiquidGlassButton(
-                            label: 'Salin Link SOCKS5',
-                            icon: CupertinoIcons.doc_on_doc,
-                            primary: true,
-                            onPressed: () =>
-                                _copy(clientSocksUri, 'SOCKS5 URI'),
-                          ),
-                        ],
-                      ),
                     ),
                   ],
 
