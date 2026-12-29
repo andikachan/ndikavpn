@@ -326,8 +326,22 @@ class _ProfileEditorScreenState extends State<ProfileEditorScreen> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: <Widget>[
-                            Text('Allow Insecure TLS',
-                                style: TextStyle(color: p.textPrimary)),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: <Widget>[
+                                  Text('Allow Insecure TLS',
+                                      style: TextStyle(color: p.textPrimary)),
+                                  Text(
+                                    'Xray-core v26+ menghapus allowInsecure (diabaikan otomatis untuk Xray).',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: p.textTertiary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                             CupertinoSwitch(
                               value: _allowInsecure,
                               onChanged: (v) =>

@@ -104,6 +104,7 @@ object XrayConfigBuilder {
     }
 
     private fun ensureStatsAndTun(root: JSONObject, mtu: Int) {
+        stripRemovedTlsFields(root)
         if (!root.has("stats")) root.put("stats", JSONObject())
         if (!root.has("policy")) root.put("policy", buildPolicy())
         val inbounds = root.optJSONArray("inbounds") ?: JSONArray().also { root.put("inbounds", it) }
@@ -119,6 +120,26 @@ object XrayConfigBuilder {
         }
         if (!hasTun) {
             inbounds.put(buildTunInbound(mtu))
+        }
+    }
+
+    /** Xray-core v26+ rejects `allowInsecure` in tlsSettings; strip it recursively. */
+    private fun stripRemovedTlsFields(node: Any?) {
+        when (node) {
+            is JSONObject -> {
+                if (node.has("allowInsecure")) {
+                    node.remove("allowInsecure")
+                }
+                val keys = node.keys()
+                while (keys.hasNext()) {
+                    stripRemovedTlsFields(node.opt(keys.next()))
+                }
+            }
+            is JSONArray -> {
+                for (i in 0 until node.length()) {
+                    stripRemovedTlsFields(node.opt(i))
+                }
+            }
         }
     }
 
@@ -215,15 +236,18 @@ object XrayConfigBuilder {
     private fun buildStreamSettings(profile: Map<String, Any?>, host: String): JSONObject {
         val network = (profile["network"] as? String)?.lowercase()?.trim().orEmpty().ifEmpty { "tcp" }
         val security = (profile["security"] as? String)?.lowercase()?.trim().orEmpty().ifEmpty { "none" }
-        val sni = (profile["sni"] as? String)?.trim().orEmpty().ifEmpty { host }
         val hostHeader = (profile["hostHeader"] as? String)?.trim().orEmpty()
+        val sni = (profile["sni"] as? String)?.trim().orEmpty().ifEmpty {
+            hostHeader.ifEmpty { host }
+        }
         val path = (profile["path"] as? String)?.trim().orEmpty()
         val alpn = (profile["alpn"] as? String)?.trim().orEmpty()
         val fp = (profile["fingerprint"] as? String)?.trim().orEmpty().ifEmpty { "chrome" }
-        val allowInsecure = profile["allowInsecure"] as? Boolean ?: false
+        val pinnedCertSha256 = (profile["pinnedPeerCertSha256"] as? String)?.trim().orEmpty()
+        val verifyByName = (profile["verifyPeerCertByName"] as? String)?.trim().orEmpty()
 
         return JSONObject().apply {
-            put("network", if (network == "xhttp") "splithttp" else network)
+            put("network", if (network == "splithttp") "xhttp" else network)
             put("security", security)
 
             when (network) {
@@ -244,7 +268,7 @@ object XrayConfigBuilder {
                     })
                 }
                 "xhttp", "splithttp" -> {
-                    put("splithttpSettings", JSONObject().apply {
+                    put("xhttpSettings", JSONObject().apply {
                         if (path.isNotEmpty()) put("path", path)
                         if (hostHeader.isNotEmpty()) put("host", hostHeader)
                     })
@@ -252,13 +276,19 @@ object XrayConfigBuilder {
             }
 
             if (security == "tls") {
+                // Note: Xray-core v26+ removed `allowInsecure` from tlsSettings.
                 val tls = JSONObject().apply {
                     put("serverName", sni)
-                    put("allowInsecure", allowInsecure)
                     put("fingerprint", fp)
                 }
                 if (alpn.isNotEmpty()) {
                     tls.put("alpn", JSONArray(alpn.split(",").map { it.trim() }.filter { it.isNotEmpty() }))
+                }
+                if (pinnedCertSha256.isNotEmpty()) {
+                    tls.put("pinnedPeerCertSha256", pinnedCertSha256)
+                }
+                if (verifyByName.isNotEmpty()) {
+                    tls.put("verifyPeerCertByName", verifyByName)
                 }
                 put("tlsSettings", tls)
             } else if (security == "reality") {
