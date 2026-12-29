@@ -93,7 +93,10 @@ object XrayConfigBuilder {
                 })
                 put(JSONObject().apply {
                     put("tag", "block")
-                    put("protocol", "blackhole")
+                    put("protocol", "freedom")
+                    put("settings", JSONObject().put("firewall", JSONArray().put(
+                        JSONObject().put("action", "block")
+                    )))
                 })
             })
             put("dns", buildDns(settings))
@@ -105,6 +108,7 @@ object XrayConfigBuilder {
 
     private fun ensureStatsAndTun(root: JSONObject, mtu: Int) {
         stripRemovedTlsFields(root)
+        flattenLegacyOutbounds(root)
         if (!root.has("stats")) root.put("stats", JSONObject())
         if (!root.has("policy")) root.put("policy", buildPolicy())
         val inbounds = root.optJSONArray("inbounds") ?: JSONArray().also { root.put("inbounds", it) }
@@ -139,6 +143,49 @@ object XrayConfigBuilder {
                 for (i in 0 until node.length()) {
                     stripRemovedTlsFields(node.opt(i))
                 }
+            }
+        }
+    }
+
+    /** Auto-migrates legacy `settings.vnext` / `settings.servers` outbounds to Xray v26 flat `settings`. */
+    private fun flattenLegacyOutbounds(root: JSONObject) {
+        val outbounds = root.optJSONArray("outbounds") ?: return
+        for (i in 0 until outbounds.length()) {
+            val ob = outbounds.optJSONObject(i) ?: continue
+            val proto = ob.optString("protocol").lowercase()
+            val st = ob.optJSONObject("settings") ?: continue
+            if ((proto == "vless" || proto == "vmess") && st.has("vnext")) {
+                val first = st.optJSONArray("vnext")?.optJSONObject(0) ?: continue
+                val flat = JSONObject().apply {
+                    put("address", first.optString("address"))
+                    put("port", first.optInt("port"))
+                    val u = first.optJSONArray("users")?.optJSONObject(0)
+                    if (u != null) {
+                        val keys = u.keys()
+                        while (keys.hasNext()) {
+                            val k = keys.next()
+                            put(k, u.opt(k))
+                        }
+                    }
+                }
+                ob.put("settings", flat)
+            } else if ((proto == "trojan" || proto == "shadowsocks" || proto == "socks" || proto == "http") && st.has("servers")) {
+                val first = st.optJSONArray("servers")?.optJSONObject(0) ?: continue
+                val flat = JSONObject()
+                val keys = first.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    if (k == "users") {
+                        val u = first.optJSONArray("users")?.optJSONObject(0)
+                        if (u != null) {
+                            if (u.has("user")) flat.put("user", u.opt("user"))
+                            if (u.has("pass")) flat.put("pass", u.opt("pass"))
+                        }
+                    } else {
+                        flat.put(k, first.opt(k))
+                    }
+                }
+                ob.put("settings", flat)
             }
         }
     }
@@ -316,20 +363,17 @@ object XrayConfigBuilder {
     private fun buildVlessOutbound(profile: Map<String, Any?>, host: String, port: Int): JSONObject {
         val uuid = (profile["uuid"] as? String)?.trim().orEmpty()
         val flow = (profile["flow"] as? String)?.trim().orEmpty()
-        val user = JSONObject().apply {
-            put("id", uuid)
-            put("encryption", "none")
-            put("level", 8)
-            if (flow.isNotEmpty()) put("flow", flow)
-        }
         return JSONObject().apply {
             put("tag", "proxy")
             put("protocol", "vless")
-            put("settings", JSONObject().put("vnext", JSONArray().put(JSONObject().apply {
+            put("settings", JSONObject().apply {
                 put("address", host)
                 put("port", port)
-                put("users", JSONArray().put(user))
-            })))
+                put("id", uuid)
+                put("encryption", "none")
+                put("level", 8)
+                if (flow.isNotEmpty()) put("flow", flow)
+            })
             put("streamSettings", buildStreamSettings(profile, host))
             if (flow.isEmpty()) put("mux", buildMux(profile))
         }
@@ -337,20 +381,16 @@ object XrayConfigBuilder {
 
     private fun buildVmessOutbound(profile: Map<String, Any?>, host: String, port: Int): JSONObject {
         val uuid = (profile["uuid"] as? String)?.trim().orEmpty()
-        val user = JSONObject().apply {
-            put("id", uuid)
-            put("alterId", 0)
-            put("security", "auto")
-            put("level", 8)
-        }
         return JSONObject().apply {
             put("tag", "proxy")
             put("protocol", "vmess")
-            put("settings", JSONObject().put("vnext", JSONArray().put(JSONObject().apply {
+            put("settings", JSONObject().apply {
                 put("address", host)
                 put("port", port)
-                put("users", JSONArray().put(user))
-            })))
+                put("id", uuid)
+                put("security", "auto")
+                put("level", 8)
+            })
             put("streamSettings", buildStreamSettings(profile, host))
             put("mux", buildMux(profile))
         }
@@ -361,12 +401,12 @@ object XrayConfigBuilder {
         return JSONObject().apply {
             put("tag", "proxy")
             put("protocol", "trojan")
-            put("settings", JSONObject().put("servers", JSONArray().put(JSONObject().apply {
+            put("settings", JSONObject().apply {
                 put("address", host)
                 put("port", port)
                 put("password", password)
                 put("level", 8)
-            })))
+            })
             put("streamSettings", buildStreamSettings(profile, host))
             put("mux", buildMux(profile))
         }
@@ -378,13 +418,13 @@ object XrayConfigBuilder {
         return JSONObject().apply {
             put("tag", "proxy")
             put("protocol", "shadowsocks")
-            put("settings", JSONObject().put("servers", JSONArray().put(JSONObject().apply {
+            put("settings", JSONObject().apply {
                 put("address", host)
                 put("port", port)
                 put("method", method)
                 put("password", password)
                 put("level", 8)
-            })))
+            })
             put("streamSettings", JSONObject().put("network", "tcp"))
         }
     }
@@ -415,40 +455,34 @@ object XrayConfigBuilder {
     private fun buildSocksOutbound(profile: Map<String, Any?>, host: String, port: Int): JSONObject {
         val user = (profile["username"] as? String)?.trim().orEmpty()
         val pass = (profile["password"] as? String).orEmpty()
-        val server = JSONObject().apply {
-            put("address", host)
-            put("port", port)
-            if (user.isNotEmpty()) {
-                put("users", JSONArray().put(JSONObject().apply {
-                    put("user", user)
-                    put("pass", pass)
-                }))
-            }
-        }
         return JSONObject().apply {
             put("tag", "proxy")
             put("protocol", "socks")
-            put("settings", JSONObject().put("servers", JSONArray().put(server)))
+            put("settings", JSONObject().apply {
+                put("address", host)
+                put("port", port)
+                if (user.isNotEmpty()) {
+                    put("user", user)
+                    put("pass", pass)
+                }
+            })
         }
     }
 
     private fun buildHttpOutbound(profile: Map<String, Any?>, host: String, port: Int): JSONObject {
         val user = (profile["username"] as? String)?.trim().orEmpty()
         val pass = (profile["password"] as? String).orEmpty()
-        val server = JSONObject().apply {
-            put("address", host)
-            put("port", port)
-            if (user.isNotEmpty()) {
-                put("users", JSONArray().put(JSONObject().apply {
-                    put("user", user)
-                    put("pass", pass)
-                }))
-            }
-        }
         return JSONObject().apply {
             put("tag", "proxy")
             put("protocol", "http")
-            put("settings", JSONObject().put("servers", JSONArray().put(server)))
+            put("settings", JSONObject().apply {
+                put("address", host)
+                put("port", port)
+                if (user.isNotEmpty()) {
+                    put("user", user)
+                    put("pass", pass)
+                }
+            })
         }
     }
 }
