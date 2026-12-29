@@ -30,14 +30,14 @@ class _TvCursorOverlayState extends State<TvCursorOverlay> {
   static const Duration _clickDuration = Duration(milliseconds: 55);
   static const Duration _hintDuration = Duration(seconds: 5);
 
-  static const Set<LogicalKeyboardKey> _directionKeys = <LogicalKeyboardKey>{
+  static final Set<LogicalKeyboardKey> _directionKeys = <LogicalKeyboardKey>{
     LogicalKeyboardKey.arrowUp,
     LogicalKeyboardKey.arrowDown,
     LogicalKeyboardKey.arrowLeft,
     LogicalKeyboardKey.arrowRight,
   };
 
-  static const Set<LogicalKeyboardKey> _selectKeys = <LogicalKeyboardKey>{
+  static final Set<LogicalKeyboardKey> _selectKeys = <LogicalKeyboardKey>{
     LogicalKeyboardKey.select,
     LogicalKeyboardKey.enter,
     LogicalKeyboardKey.numpadEnter,
@@ -45,12 +45,12 @@ class _TvCursorOverlayState extends State<TvCursorOverlay> {
     LogicalKeyboardKey.space,
   };
 
-  static const Set<LogicalKeyboardKey> _pageUpKeys = <LogicalKeyboardKey>{
+  static final Set<LogicalKeyboardKey> _pageUpKeys = <LogicalKeyboardKey>{
     LogicalKeyboardKey.pageUp,
     LogicalKeyboardKey.channelUp,
   };
 
-  static const Set<LogicalKeyboardKey> _pageDownKeys = <LogicalKeyboardKey>{
+  static final Set<LogicalKeyboardKey> _pageDownKeys = <LogicalKeyboardKey>{
     LogicalKeyboardKey.pageDown,
     LogicalKeyboardKey.channelDown,
   };
