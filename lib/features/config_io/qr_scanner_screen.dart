@@ -96,7 +96,7 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
               padding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               borderRadius: AppTokens.rPill,
               child: Text(
-                'Arahkan kamera ke QR vless / vmess / trojan / ss / hy2 / wg',
+                'Arahkan kamera ke QR vless / vmess / trojan / ss / hy2 / wg / socks5',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 12.5,

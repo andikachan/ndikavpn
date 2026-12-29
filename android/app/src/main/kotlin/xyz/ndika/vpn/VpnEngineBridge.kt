@@ -168,6 +168,8 @@ class VpnEngineBridge(
                 val basicAuth = args["basicAuth"] as? Boolean ?: false
                 val user = (args["user"] as? String).orEmpty()
                 val pass = (args["pass"] as? String).orEmpty()
+                val dnsPrimary = (args["dnsPrimary"] as? String)?.ifBlank { "1.1.1.1" } ?: "1.1.1.1"
+                val ipv6Enabled = args["ipv6Enabled"] as? Boolean ?: false
                 if (!enabled) {
                     ShareNetManager.stop { tag, msg ->
                         emit(mapOf("type" to "log", "level" to "normal", "tag" to tag, "message" to msg))
@@ -181,7 +183,9 @@ class VpnEngineBridge(
                             basicAuth = basicAuth,
                             user = user,
                             pass = pass,
-                            xrayServingLan = NdikaVpnService.xrayServingLan && mode == "nonroot"
+                            xrayServingLan = NdikaVpnService.xrayServingLan && mode == "nonroot",
+                            dnsPrimary = dnsPrimary,
+                            ipv6Enabled = ipv6Enabled
                         ) { tag, msg ->
                             emit(mapOf("type" to "log", "level" to "normal", "tag" to tag, "message" to msg))
                         }

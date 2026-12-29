@@ -73,6 +73,8 @@ object ShareNetManager {
     private var rootSavedTetherIf: String = ""
     private var rootSavedTunIf: String = ""
     private var rootSavedSubnet: String = ""
+    private var rootSavedDns: String = "1.1.1.1"
+    private var rootSavedBlockedIpv6: Boolean = false
 
     fun resolveHttpPort(requested: Int): Int {
         val p = requested.coerceIn(1024, 65530)
@@ -86,6 +88,8 @@ object ShareNetManager {
         user: String,
         pass: String,
         xrayServingLan: Boolean,
+        dnsPrimary: String = "1.1.1.1",
+        ipv6Enabled: Boolean = false,
         onLog: (String, String) -> Unit
     ): Map<String, Any?> {
         stop(onLog)
@@ -101,7 +105,11 @@ object ShareNetManager {
         lastError = ""
 
         if (activeMode == "root") {
-            val ok = enableRootTransparent(onLog)
+            val ok = enableRootTransparent(
+                dnsPrimary = dnsPrimary.ifBlank { "1.1.1.1" },
+                ipv6Enabled = ipv6Enabled,
+                onLog = onLog
+            )
             isRunning = ok
             runningFlag.set(ok)
             return status()
@@ -482,7 +490,11 @@ object ShareNetManager {
         }
     }
 
-    private fun enableRootTransparent(onLog: (String, String) -> Unit): Boolean {
+    private fun enableRootTransparent(
+        dnsPrimary: String,
+        ipv6Enabled: Boolean,
+        onLog: (String, String) -> Unit
+    ): Boolean {
         val tetherInfo = detectTetherInterfaceAndIp()
         val tetherIf = tetherInfo?.first ?: run {
             lastError = "Interface Hotspot/Tethering tidak terdeteksi. Nyalakan Hotspot Wi-Fi terlebih dahulu."
@@ -496,20 +508,33 @@ object ShareNetManager {
         }
         val ipParts = tetherInfo.second.split(".")
         val subnet = if (ipParts.size == 4) "${ipParts[0]}.${ipParts[1]}.${ipParts[2]}.0/24" else "192.168.43.0/24"
+        val safeDns = if (Regex("^\\d{1,3}(\\.\\d{1,3}){3}$").matches(dnsPrimary.trim())) {
+            dnsPrimary.trim()
+        } else {
+            "1.1.1.1"
+        }
 
         activeTetherIf = tetherIf
         activeTunIf = tunIf
 
         val tableCmd = "ip route show table all | awk '/dev $tunIf/ {for(i=1;i<=NF;i++) if(" + "$" + "i==\"table\") {print " + "$" + "(i+1); exit}}'"
-        val cmd = listOf(
+        val rules = mutableListOf(
             "sysctl -w net.ipv4.ip_forward=1",
             "iptables -t nat -I POSTROUTING -o $tunIf -j MASQUERADE",
             "iptables -I FORWARD -i $tetherIf -o $tunIf -j ACCEPT",
             "iptables -I FORWARD -i $tunIf -o $tetherIf -m state --state RELATED,ESTABLISHED -j ACCEPT",
+            // Anti DNS leak: force all Hotspot DNS queries (UDP/TCP 53) into the VPN DNS server
+            "iptables -t nat -I PREROUTING -i $tetherIf -p udp --dport 53 -j DNAT --to-destination $safeDns",
+            "iptables -t nat -I PREROUTING -i $tetherIf -p tcp --dport 53 -j DNAT --to-destination $safeDns",
+            // Route tether subnet through the VPN interface table
             "TBL=\"$" + "($tableCmd)\"; [ -n \"$" + "TBL\" ] && ip rule add from $subnet lookup \"$" + "TBL\" pref 8999 2>/dev/null || true"
-        ).joinToString(" && ")
+        )
+        // Anti IPv6 leak: drop forwarded IPv6 from Hotspot when VPN is IPv4-only
+        if (!ipv6Enabled) {
+            rules.add("ip6tables -I FORWARD -i $tetherIf -j DROP 2>/dev/null || true")
+        }
 
-        val (ok, out) = runSu(cmd)
+        val (ok, out) = runSu(rules.joinToString(" && "))
         if (!ok) {
             lastError = "Gagal menerapkan aturan Root NAT: ${out.ifEmpty { "akses root ditolak" }}"
             onLog("ERROR", lastError)
@@ -519,7 +544,12 @@ object ShareNetManager {
         rootSavedTetherIf = tetherIf
         rootSavedTunIf = tunIf
         rootSavedSubnet = subnet
-        onLog("SHARENET", "Root Transparent AKTIF: $tetherIf ($subnet) -> $tunIf (Full Speed + UDP)")
+        rootSavedDns = safeDns
+        rootSavedBlockedIpv6 = !ipv6Enabled
+        onLog(
+            "SHARENET",
+            "Root Transparent AKTIF: $tetherIf ($subnet) -> $tunIf | DNS→$safeDns | IPv6 LeakBlock=${!ipv6Enabled}"
+        )
         return true
     }
 
@@ -527,16 +557,24 @@ object ShareNetManager {
         val tetherIf = rootSavedTetherIf
         val tunIf = rootSavedTunIf
         val subnet = rootSavedSubnet
+        val safeDns = rootSavedDns
+        val blockedV6 = rootSavedBlockedIpv6
         rootAppliedRules = false
+        rootSavedBlockedIpv6 = false
         if (tetherIf.isEmpty() || tunIf.isEmpty()) return
-        val cmd = listOf(
+        val cleanup = mutableListOf(
             "iptables -t nat -D POSTROUTING -o $tunIf -j MASQUERADE 2>/dev/null || true",
             "iptables -D FORWARD -i $tetherIf -o $tunIf -j ACCEPT 2>/dev/null || true",
             "iptables -D FORWARD -i $tunIf -o $tetherIf -m state --state RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || true",
+            "iptables -t nat -D PREROUTING -i $tetherIf -p udp --dport 53 -j DNAT --to-destination $safeDns 2>/dev/null || true",
+            "iptables -t nat -D PREROUTING -i $tetherIf -p tcp --dport 53 -j DNAT --to-destination $safeDns 2>/dev/null || true",
             "ip rule del from $subnet pref 8999 2>/dev/null || true"
-        ).joinToString(" ; ")
-        runSu(cmd)
-        onLog?.invoke("SHARENET", "Aturan Root NAT dibersihkan.")
+        )
+        if (blockedV6) {
+            cleanup.add("ip6tables -D FORWARD -i $tetherIf -j DROP 2>/dev/null || true")
+        }
+        runSu(cleanup.joinToString(" ; "))
+        onLog?.invoke("SHARENET", "Aturan Root NAT + DNS/IPv6 protection dibersihkan.")
     }
 
     private fun runSu(command: String): Pair<Boolean, String> {

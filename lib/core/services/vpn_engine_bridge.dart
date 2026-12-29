@@ -102,6 +102,8 @@ class VpnEngineBridge {
     required bool basicAuth,
     required String user,
     required String pass,
+    String dnsPrimary = '1.1.1.1',
+    bool ipv6Enabled = false,
   }) async {
     try {
       final res = await _methods.invokeMapMethod<String, dynamic>(
@@ -113,6 +115,8 @@ class VpnEngineBridge {
           'basicAuth': basicAuth,
           'user': user,
           'pass': pass,
+          'dnsPrimary': dnsPrimary,
+          'ipv6Enabled': ipv6Enabled,
         },
       );
       return res ?? const <String, dynamic>{'running': false};

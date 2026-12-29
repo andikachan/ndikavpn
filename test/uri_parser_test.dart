@@ -58,4 +58,22 @@ void main() {
       VpnProtocol.wireguard,
     );
   });
+
+  test('parses and exports SOCKS5 and HTTP Hotspot URIs', () {
+    final s = UriParser.parse('socks5://192.168.43.1:10808#ndikavpn-Hotspot');
+    expect(s, isNotNull);
+    expect(s!.protocol, VpnProtocol.socks5);
+    expect(s.host, '192.168.43.1');
+    expect(s.port, 10808);
+    expect(s.name, 'ndikavpn-Hotspot');
+    expect(UriParser.export(s), contains('socks5://192.168.43.1:10808'));
+
+    final sAuth = UriParser.parse('socks://user:pass@192.168.43.1:10808#Auth');
+    expect(sAuth?.username, 'user');
+    expect(sAuth?.password, 'pass');
+
+    final h = UriParser.parse('http://192.168.43.1:10809#HTTP-Proxy');
+    expect(h?.protocol, VpnProtocol.http);
+    expect(h?.port, 10809);
+  });
 }

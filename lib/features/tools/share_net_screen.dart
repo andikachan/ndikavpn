@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import '../../core/state/logs_controller.dart';
 import '../../core/state/settings_controller.dart';
 import '../../core/state/vpn_controller.dart';
@@ -83,6 +84,8 @@ class _ShareNetScreenState extends State<ShareNetScreen> {
         basicAuth: s.shareNetBasicAuth,
         user: _userCtrl.text.trim(),
         pass: _passCtrl.text,
+        dnsPrimary: s.dnsPrimaryV4,
+        ipv6Enabled: s.ipv6Enabled,
       );
       if (mounted) setState(() => _status = st);
       final running = st['running'] as bool? ?? false;
@@ -138,6 +141,17 @@ class _ShareNetScreenState extends State<ShareNetScreen> {
         final iface = (_status['tetherInterface'] as String?) ?? '';
         final nativeXray = _status['nativeXrayLan'] as bool? ?? false;
         final isRootMode = s.shareNetMode == 'root';
+        final hasCreds = s.shareNetBasicAuth &&
+            (s.shareNetUser.isNotEmpty || s.shareNetPass.isNotEmpty);
+        final clientSocksUri = (!isRootMode && nativeXray && ip.isNotEmpty)
+            ? Uri(
+                scheme: 'socks5',
+                userInfo: hasCreds ? '${s.shareNetUser}:${s.shareNetPass}' : '',
+                host: ip,
+                port: socksPort,
+                fragment: 'ndikavpn-Hotspot',
+              ).toString()
+            : '';
 
         return CupertinoPageScaffold(
           navigationBar: CupertinoNavigationBar(
@@ -349,16 +363,68 @@ class _ShareNetScreenState extends State<ShareNetScreen> {
                     ),
                   ),
 
-                  const SectionLabel('Cara Agar Kecepatan Sama & Stabil'),
+                  if (clientSocksUri.isNotEmpty) ...<Widget>[
+                    const SectionLabel('QR Client Mode (Full UDP • Netflix Aman)'),
+                    LiquidGlassCard(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        children: <Widget>[
+                          Text(
+                            'Scan dari ndikavpn di HP/TV Android lain',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w600,
+                              color: p.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Tanpa root & tanpa atur proxy Wi-Fi. Semua aplikasi (Netflix, game, UDP, DNS) masuk penuh lewat tunnel.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: p.textSecondary,
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: CupertinoColors.white,
+                              borderRadius: BorderRadius.circular(18),
+                            ),
+                            child: QrImageView(
+                              data: clientSocksUri,
+                              version: QrVersions.auto,
+                              size: 185,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          LiquidGlassButton(
+                            label: 'Salin Link SOCKS5',
+                            icon: CupertinoIcons.doc_on_doc,
+                            primary: true,
+                            onPressed: () =>
+                                _copy(clientSocksUri, 'SOCKS5 URI'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+
+                  const SectionLabel('Cara Agar Kecepatan Sama & Netflix Aman'),
                   LiquidGlassCard(
                     padding: const EdgeInsets.all(14),
                     child: Text(
                       isRootMode
-                          ? 'Mode Root (Transparent NAT) meneruskan seluruh trafik Hotspot (termasuk game/UDP) langsung di kernel Android lewat antarmuka TUN VPN — tanpa perlu atur proxy di perangkat lain dan kecepatan identik dengan HP utama.'
-                          : '1. Aktifkan "Aktifkan Share Net" lalu sambungkan VPN (Xray otomatis membuka inbound HTTP & SOCKS5 langsung di core Go tanpa proxy perantara agar kecepatan maksimal).\n'
-                              '2. Tekan "Buka Setelan Hotspot HP" lalu nyalakan Hotspot Wi-Fi.\n'
-                              '3. Di perangkat lain (HP/Laptop), sambungkan ke Hotspot lalu isi Wi-Fi Proxy → Manual: IP ${ip.isEmpty ? "<IP Hotspot>" : ip}, Port $httpPort (atau mode Otomatis dengan URL PAC).\n'
-                              '• Jika mengubah pengaturan Share Net saat VPN aktif, putus & sambungkan ulang VPN agar mode Native Xray Go aktif.',
+                          ? 'Mode Root (Transparent NAT + Anti DNS/IPv6 Leak):\n'
+                              '• Semua trafik Hotspot (Netflix, game, UDP, DNS port 53) langsung lewat antarmuka TUN VPN di kernel Android.\n'
+                              '• IPv6 otomatis diblokir saat VPN IPv4-only agar tidak bocor.\n'
+                              '• Perangkat lain tidak perlu atur proxy sama sekali — kecepatan identik dengan HP utama.'
+                          : '• Untuk HP / Android TV lain (rekomendasi untuk Netflix & game): pasang ndikavpn di perangkat kedua → Scan QR "Client Mode" di atas (atau tempel link SOCKS5) → Hubungkan. Tanpa atur proxy Wi-Fi, semua TCP+UDP+DNS lewat tunnel penuh.\n'
+                              '• Untuk Laptop / Browser: atur Wi-Fi Proxy Manual ke IP ${ip.isEmpty ? "<IP Hotspot>" : ip} Port $httpPort (atau mode Otomatis dengan URL PAC).\n'
+                              '• Nyalakan Share Net dulu sebelum Hubungkan VPN agar Xray membuka inbound HTTP & SOCKS5 langsung di core Go.',
                       style: TextStyle(
                         fontSize: 12.8,
                         color: p.textSecondary,

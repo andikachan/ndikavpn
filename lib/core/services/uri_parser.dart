@@ -3,7 +3,8 @@ import '../models/vpn_profile.dart';
 import '../models/vpn_protocol.dart';
 
 /// Parses and exports standard VPN share URIs:
-/// vless://, vmess://, trojan://, ss://, hysteria2://, hy2://, wg://
+/// vless://, vmess://, trojan://, ss://, hysteria2://, hy2://, wg://,
+/// socks://, socks5://, http://
 class UriParser {
   static String _newId() =>
       'p_${DateTime.now().microsecondsSinceEpoch}_${Object().hashCode.abs()}';
@@ -37,6 +38,12 @@ class UriParser {
     }
     if (trimmed.startsWith('wg://')) {
       return _parseWireGuard(trimmed, subscriptionId);
+    }
+    if (trimmed.startsWith('socks5://') || trimmed.startsWith('socks://')) {
+      return _parseSocksOrHttp(trimmed, VpnProtocol.socks5, 10808, subscriptionId);
+    }
+    if (trimmed.startsWith('http://')) {
+      return _parseSocksOrHttp(trimmed, VpnProtocol.http, 10809, subscriptionId);
     }
     return null;
   }
@@ -271,6 +278,58 @@ class UriParser {
     );
   }
 
+  static VpnProfile? _parseSocksOrHttp(
+    String raw,
+    VpnProtocol proto,
+    int defaultPort,
+    String subId,
+  ) {
+    final normalized = raw.startsWith('socks://')
+        ? raw.replaceFirst('socks://', 'socks5://')
+        : raw;
+    final uri = Uri.tryParse(normalized);
+    if (uri == null || uri.host.isEmpty) return null;
+
+    var user = '';
+    var pass = '';
+    if (uri.userInfo.isNotEmpty) {
+      final decodedInfo = uri.userInfo.contains(':')
+          ? Uri.decodeComponent(uri.userInfo)
+          : (() {
+              try {
+                final b = _decodeBase64Flex(uri.userInfo);
+                return b.contains(':') ? b : Uri.decodeComponent(uri.userInfo);
+              } catch (_) {
+                return Uri.decodeComponent(uri.userInfo);
+              }
+            })();
+      final sep = decodedInfo.indexOf(':');
+      if (sep >= 0) {
+        user = decodedInfo.substring(0, sep);
+        pass = decodedInfo.substring(sep + 1);
+      } else {
+        user = decodedInfo;
+      }
+    }
+
+    final port = uri.port > 0 ? uri.port : defaultPort;
+    final now = DateTime.now();
+    return VpnProfile(
+      id: _newId(),
+      name: uri.fragment.isNotEmpty
+          ? Uri.decodeComponent(uri.fragment)
+          : '${proto.displayName} ${uri.host}:$port',
+      protocol: proto,
+      host: uri.host,
+      port: port,
+      username: user,
+      password: pass,
+      subscriptionId: subId,
+      createdAt: now,
+      updatedAt: now,
+    );
+  }
+
   /// Exports a profile to a shareable URI when supported.
   static String? export(VpnProfile p) {
     final tag = Uri.encodeComponent(p.name);
@@ -363,6 +422,24 @@ class UriParser {
           host: p.host,
           port: p.port,
           queryParameters: params,
+          fragment: tag,
+        ).toString();
+      case VpnProtocol.socks5:
+        final hasCreds = p.username.isNotEmpty || p.password.isNotEmpty;
+        return Uri(
+          scheme: 'socks5',
+          userInfo: hasCreds ? '${p.username}:${p.password}' : '',
+          host: p.host,
+          port: p.port,
+          fragment: tag,
+        ).toString();
+      case VpnProtocol.http:
+        final hasCreds = p.username.isNotEmpty || p.password.isNotEmpty;
+        return Uri(
+          scheme: 'http',
+          userInfo: hasCreds ? '${p.username}:${p.password}' : '',
+          host: p.host,
+          port: p.port,
           fragment: tag,
         ).toString();
       default:

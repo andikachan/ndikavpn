@@ -406,13 +406,17 @@ class NdikaVpnService : VpnService() {
         val basicAuth = intent.getBooleanExtra(EXTRA_SHARE_NET_BASIC_AUTH, false)
         val user = intent.getStringExtra(EXTRA_SHARE_NET_USER).orEmpty()
         val pass = intent.getStringExtra(EXTRA_SHARE_NET_PASS).orEmpty()
+        val dnsPrimary = intent.getStringExtra(EXTRA_DNS_PRIMARY)?.ifBlank { "1.1.1.1" } ?: "1.1.1.1"
+        val ipv6Enabled = intent.getBooleanExtra(EXTRA_IPV6, false)
         ShareNetManager.start(
             mode = mode,
             httpPort = port,
             basicAuth = basicAuth,
             user = user,
             pass = pass,
-            xrayServingLan = xrayServingLan
+            xrayServingLan = xrayServingLan,
+            dnsPrimary = dnsPrimary,
+            ipv6Enabled = ipv6Enabled
         ) { tag, msg -> emitLog("normal", tag, msg) }
     }
 
