@@ -52,7 +52,7 @@ class AppStrings {
   String get engineNoticeTitle =>
       t('Native Engine Belum Terpasang', 'Native Engine Not Attached');
   String get engineNoticeBody => t(
-        'UI, parser, config .nvpn, dan diagnostik siap digunakan. Untuk tunnel VPN sungguhan, hubungkan binary native (Xray-core / OpenVPN3 / Psiphon / tun2socks) sesuai README.',
-        'UI, parsers, .nvpn configs, and diagnostics are ready. Attach native binaries (Xray-core / OpenVPN3 / Psiphon / tun2socks) per README for live tunneling.',
+        'Xray-core (libv2ray.aar) tidak ditemukan di build ini. Protokol VLESS/VMess/Trojan/Shadowsocks/WireGuard memerlukan libv2ray.aar.',
+        'Xray-core (libv2ray.aar) is not bundled in this build. VLESS/VMess/Trojan/Shadowsocks/WireGuard require libv2ray.aar.',
       );
 }

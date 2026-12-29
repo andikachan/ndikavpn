@@ -7,6 +7,8 @@ import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.net.VpnService
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import io.flutter.plugin.common.BinaryMessenger
@@ -14,7 +16,7 @@ import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import xyz.ndika.vpn.service.NdikaVpnService
-import java.io.File
+import xyz.ndika.vpn.service.XrayConfigBuilder
 import java.security.MessageDigest
 
 class VpnEngineBridge(
@@ -27,11 +29,15 @@ class VpnEngineBridge(
         const val EVENT_CHANNEL = "xyz.ndika.vpn/events"
         const val REQ_VPN_PERMISSION = 4091
 
+        private val mainHandler = Handler(Looper.getMainLooper())
+
         @Volatile
         private var eventSink: EventChannel.EventSink? = null
 
         fun emit(payload: Map<String, Any?>) {
-            eventSink?.success(payload)
+            mainHandler.post {
+                runCatching { eventSink?.success(payload) }
+            }
         }
     }
 
@@ -46,29 +52,29 @@ class VpnEngineBridge(
 
     override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
         eventSink = events
+        if (NdikaVpnService.isRunning) {
+            emit(
+                mapOf(
+                    "type" to "state",
+                    "status" to "connected",
+                    "message" to "Terhubung"
+                )
+            )
+        }
     }
 
     override fun onCancel(arguments: Any?) {
         eventSink = null
     }
 
-    /**
-     * Checks whether native tunnel core shared libraries are bundled in nativeLibraryDir.
-     * Returns false honestly if no engine binary has been attached yet.
-     */
     private fun hasNativeCore(): Boolean {
-        val dir = File(activity.applicationInfo.nativeLibraryDir)
-        val candidates = listOf(
-            "libaio.so",
-            "libxray.so",
-            "libv2ray.so",
-            "libhev-socks5-tunnel.so",
-            "libtun2socks.so",
-            "liblitevpn.so"
-        )
-        return candidates.any { File(dir, it).exists() }
+        return runCatching {
+            Class.forName("libv2ray.Libv2ray")
+            true
+        }.getOrDefault(false)
     }
 
+    @Suppress("UNCHECKED_CAST")
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "isEngineAvailable" -> result.success(hasNativeCore())
@@ -92,14 +98,47 @@ class VpnEngineBridge(
                         mapOf(
                             "ok" to false,
                             "code" to "ENGINE_NOT_ATTACHED",
-                            "message" to "Native tunnel core (.so/.aar) belum dipasang di android/app/src/main/jniLibs/."
+                            "message" to "Xray-core (libv2ray.aar) tidak ditemukan di build ini."
                         )
                     )
                     return
                 }
+                val args = call.arguments as? Map<String, Any?> ?: emptyMap()
+                val profile = args["profile"] as? Map<String, Any?> ?: emptyMap()
+                val settings = args["settings"] as? Map<String, Any?> ?: emptyMap()
+                val routingRules = (args["routingRules"] as? List<*>)
+                    ?.mapNotNull { it as? Map<String, Any?> }
+                    .orEmpty()
+
+                val built = XrayConfigBuilder.build(profile, settings, routingRules)
+                if (!built.ok) {
+                    result.success(
+                        mapOf(
+                            "ok" to false,
+                            "code" to built.errorCode,
+                            "message" to built.errorMessage
+                        )
+                    )
+                    return
+                }
+
+                val routed = (settings["routedPackages"] as? List<*>)
+                    ?.mapNotNull { it?.toString() }
+                    ?.let { ArrayList(it) }
+                    ?: arrayListOf()
+
                 val startIntent = Intent(activity, NdikaVpnService::class.java).apply {
                     action = NdikaVpnService.ACTION_START
+                    putExtra(NdikaVpnService.EXTRA_CONFIG_JSON, built.json)
+                    putExtra(NdikaVpnService.EXTRA_PROFILE_NAME, (profile["name"] as? String) ?: "ndikavpn")
+                    putExtra(NdikaVpnService.EXTRA_MTU, (settings["mtu"] as? Number)?.toInt() ?: 1400)
+                    putExtra(NdikaVpnService.EXTRA_DNS_PRIMARY, (settings["dnsPrimaryV4"] as? String) ?: "1.1.1.1")
+                    putExtra(NdikaVpnService.EXTRA_DNS_FALLBACK, (settings["dnsFallbackV4"] as? String) ?: "8.8.8.8")
+                    putExtra(NdikaVpnService.EXTRA_IPV6, settings["ipv6Enabled"] as? Boolean ?: false)
+                    putExtra(NdikaVpnService.EXTRA_APP_ROUTING_MODE, (settings["appRoutingMode"] as? String) ?: "all")
+                    putStringArrayListExtra(NdikaVpnService.EXTRA_ROUTED_PACKAGES, routed)
                 }
+
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     activity.startForegroundService(startIntent)
                 } else {
@@ -109,7 +148,7 @@ class VpnEngineBridge(
                     mapOf(
                         "ok" to true,
                         "code" to "STARTING",
-                        "message" to "NdikaVpnService dimulai."
+                        "message" to "NdikaVpnService (Xray-core) dimulai."
                     )
                 )
             }
@@ -120,9 +159,7 @@ class VpnEngineBridge(
                 activity.startService(stopIntent)
                 result.success(true)
             }
-            "setShareNet" -> {
-                result.success(false)
-            }
+            "setShareNet" -> result.success(false)
             "isIgnoringBattery" -> {
                 val pm = activity.getSystemService(Context.POWER_SERVICE) as PowerManager
                 result.success(pm.isIgnoringBatteryOptimizations(activity.packageName))
@@ -162,10 +199,7 @@ class VpnEngineBridge(
                 runCatching { activity.startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)) }
                 result.success(true)
             }
-            "toggleMobileDataRadio" -> {
-                // Non-root devices delegate to user-configured Assistant / Root helper.
-                result.success(false)
-            }
+            "toggleMobileDataRadio" -> result.success(false)
             else -> result.notImplemented()
         }
     }
