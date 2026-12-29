@@ -12,6 +12,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/widgets/liquid_glass.dart';
 import '../../core/widgets/section_widgets.dart';
+import '../config_io/hotspot_pair_sheet.dart';
 import 'profile_editor_screen.dart';
 
 class ProfilesScreen extends StatefulWidget {
@@ -95,6 +96,20 @@ class _ProfilesScreenState extends State<ProfilesScreen> {
               _showAddSubscriptionDialog(context);
             },
             child: const Text('Tambah Link Subscription'),
+          ),
+          CupertinoActionSheetAction(
+            onPressed: () {
+              Navigator.pop(ctx);
+              showLiquidGlassSheet<void>(
+                context: context,
+                builder: (_) => HotspotPairSheet(
+                  vpn: widget.vpn,
+                  profiles: widget.profiles,
+                  logs: widget.logs,
+                ),
+              );
+            },
+            child: const Text('Sambung ke Hotspot HP (TV / Tanpa Kamera)'),
           ),
         ],
         cancelButton: CupertinoActionSheetAction(

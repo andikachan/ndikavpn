@@ -18,6 +18,7 @@ import '../../core/widgets/section_widgets.dart';
 import '../../core/widgets/status_orb.dart';
 import '../../core/widgets/traffic_sparkline.dart';
 import '../config_io/cloud_config_sheet.dart';
+import '../config_io/hotspot_pair_sheet.dart';
 import '../config_io/qr_scanner_screen.dart';
 import '../config_io/save_config_sheet.dart';
 
@@ -569,6 +570,63 @@ class HomeScreen extends StatelessWidget {
                         ),
                       ),
                     ],
+                  ),
+                  const SizedBox(height: 10),
+                  LiquidGlassCard(
+                    onTap: () {
+                      showLiquidGlassSheet<void>(
+                        context: context,
+                        builder: (_) => HotspotPairSheet(
+                          vpn: vpn,
+                          profiles: profiles,
+                          logs: logs,
+                        ),
+                      );
+                    },
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 10),
+                    child: Row(
+                      children: <Widget>[
+                        Container(
+                          width: 34,
+                          height: 34,
+                          decoration: BoxDecoration(
+                            color: AppTokens.teal.withValues(alpha: 0.16),
+                            borderRadius:
+                                BorderRadius.circular(AppTokens.rSmall),
+                          ),
+                          child: const Icon(CupertinoIcons.tv,
+                              size: 18, color: AppTokens.teal),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              Text(
+                                l.t('Sambung ke Hotspot HP (TV / Tanpa Kamera)',
+                                    'Connect to Phone Hotspot (TV / No Camera)'),
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: p.textPrimary,
+                                ),
+                              ),
+                              Text(
+                                l.t('Auto-deteksi IP & langsung hubungkan (Netflix aman)',
+                                    'Auto-detect host IP and connect in 1 tap'),
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: p.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(CupertinoIcons.chevron_forward,
+                            size: 16, color: p.textTertiary),
+                      ],
+                    ),
                   ),
 
                   SectionLabel(l.t('Ringkasan Jaringan', 'Network Snapshot')),

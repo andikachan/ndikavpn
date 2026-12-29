@@ -64,6 +64,9 @@ object ShareNetManager {
     @Volatile
     private var nativeXrayLan: Boolean = false
 
+    @Volatile
+    private var authRequired: Boolean = false
+
     private val runningFlag = AtomicBoolean(false)
     private val activeClients = AtomicInteger(0)
     private var httpServer: ServerSocket? = null
@@ -102,6 +105,7 @@ object ShareNetManager {
         activeHttpPort = resolvedHttp
         activeSocksPort = UPSTREAM_SOCKS_PORT
         nativeXrayLan = xrayServingLan
+        authRequired = basicAuth && (user.isNotEmpty() || pass.isNotEmpty())
         lastError = ""
 
         if (activeMode == "root") {
@@ -224,9 +228,14 @@ object ShareNetManager {
                         s.soTimeout = 4000
                         val input = s.getInputStream()
                         val buf = ByteArray(1024)
-                        input.read(buf)
+                        val n = input.read(buf)
+                        val reqLine = if (n > 0) String(buf, 0, n, Charsets.ISO_8859_1).lineSequence().firstOrNull().orEmpty() else ""
                         val host = s.localAddress.hostAddress ?: activeIp.ifEmpty { "127.0.0.1" }
-                        writePacResponse(s.getOutputStream(), host, proxyPort)
+                        if (reqLine.contains("/ndika-pair")) {
+                            writePairJsonResponse(s.getOutputStream(), host)
+                        } else {
+                            writePacResponse(s.getOutputStream(), host, proxyPort)
+                        }
                     }
                 }
             }
@@ -271,6 +280,13 @@ object ShareNetManager {
             if (reqParts.size < 2) return
             val method = reqParts[0].uppercase()
             val target = reqParts[1]
+
+            // Serve auto-pair discovery JSON for Android TV / no-camera clients
+            if (method == "GET" && target.startsWith("/ndika-pair")) {
+                val host = client.localAddress.hostAddress ?: activeIp.ifEmpty { "127.0.0.1" }
+                writePairJsonResponse(cout, host)
+                return
+            }
 
             // Serve PAC script without auth so devices can auto-configure easily
             if (method == "GET" && (target == "/proxy.pac" || target == "/wpad.dat")) {
@@ -428,6 +444,19 @@ object ShareNetManager {
             runCatching { sock.close() }
             null
         }
+    }
+
+    private fun writePairJsonResponse(out: OutputStream, host: String) {
+        val mode = if (nativeXrayLan) "socks5" else "http"
+        val body = "{\"app\":\"ndikavpn\",\"mode\":\"$mode\",\"host\":\"$host\",\"socksPort\":$activeSocksPort,\"httpPort\":$activeHttpPort,\"auth\":$authRequired}"
+        val bodyBytes = body.toByteArray(Charsets.UTF_8)
+        val hdr = "HTTP/1.1 200 OK\r\n" +
+            "Content-Type: application/json\r\n" +
+            "Content-Length: ${bodyBytes.size}\r\n" +
+            "Connection: close\r\n\r\n"
+        out.write(hdr.toByteArray(Charsets.ISO_8859_1))
+        out.write(bodyBytes)
+        out.flush()
     }
 
     private fun writePacResponse(out: OutputStream, host: String, port: Int) {

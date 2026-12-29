@@ -4,8 +4,10 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.net.VpnService
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -194,6 +196,7 @@ class VpnEngineBridge(
                 }
             }
             "getShareNetStatus" -> result.success(ShareNetManager.status())
+            "getWifiGatewayIp" -> result.success(detectWifiGatewayIp())
             "openHotspotSettings" -> {
                 val tried = runCatching {
                     activity.startActivity(Intent("android.settings.TETHER_SETTINGS"))
@@ -262,6 +265,23 @@ class VpnEngineBridge(
     fun onVpnPermissionResult(granted: Boolean) {
         pendingVpnResult?.success(granted)
         pendingVpnResult = null
+    }
+
+    @Suppress("DEPRECATION")
+    private fun detectWifiGatewayIp(): String {
+        val cm = activity.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val linkProps = cm?.getLinkProperties(cm.activeNetwork)
+        val gwFromRoutes = linkProps?.routes
+            ?.firstOrNull { it.isDefaultRoute && it.gateway is java.net.Inet4Address }
+            ?.gateway?.hostAddress
+        if (!gwFromRoutes.isNullOrBlank()) return gwFromRoutes
+
+        val wm = activity.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        val gwInt = wm?.dhcpInfo?.gateway ?: 0
+        if (gwInt != 0) {
+            return "${gwInt and 0xFF}.${(gwInt shr 8) and 0xFF}.${(gwInt shr 16) and 0xFF}.${(gwInt shr 24) and 0xFF}"
+        }
+        return ""
     }
 
     private fun computeHardwareId(): String {

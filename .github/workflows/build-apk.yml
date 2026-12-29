@@ -32,9 +32,9 @@ jobs:
           java -version
           go version
 
-      - name: Download prebuilt native VPN engines (Xray, hev-socks5-tunnel, Hysteria2)
+      - name: Download prebuilt native VPN engines (arm64-v8a + armeabi-v7a)
         run: |
-          mkdir -p android/app/libs android/app/src/main/jniLibs/arm64-v8a
+          mkdir -p android/app/libs android/app/src/main/jniLibs/arm64-v8a android/app/src/main/jniLibs/armeabi-v7a
           curl -fL --retry 3 \
             -o android/app/libs/libv2ray.aar \
             "https://github.com/2dust/AndroidLibXrayLite/releases/download/v26.12.22/libv2ray.aar"
@@ -44,22 +44,27 @@ jobs:
           curl -fL --retry 3 \
             -o android/app/src/main/jniLibs/arm64-v8a/libhysteria.so \
             "https://github.com/apernet/hysteria/releases/download/app%2Fv2.14.1/hysteria-android-arm64"
-          chmod +x android/app/src/main/jniLibs/arm64-v8a/libhysteria.so
-          ls -lh android/app/libs/ android/app/src/main/jniLibs/arm64-v8a/
+          curl -fL --retry 3 \
+            -o android/app/src/main/jniLibs/armeabi-v7a/libhysteria.so \
+            "https://github.com/apernet/hysteria/releases/download/app%2Fv2.14.1/hysteria-android-armv7"
+          chmod +x android/app/src/main/jniLibs/arm64-v8a/libhysteria.so android/app/src/main/jniLibs/armeabi-v7a/libhysteria.so
+          ls -lh android/app/libs/ android/app/src/main/jniLibs/*/
 
-      - name: Build SlowDNS (dnstt-client) and Psiphon ConsoleClient (arm64)
+      - name: Build SlowDNS (dnstt-client) and Psiphon ConsoleClient (arm64 + armv7)
         run: |
-          mkdir -p android/app/src/main/jniLibs/arm64-v8a
-          # SlowDNS / DNSTT (pure Go, zero CGO needed)
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a android/app/src/main/jniLibs/armeabi-v7a
+          # SlowDNS / DNSTT (pure Go)
           git clone --depth 1 https://github.com/Mygod/dnstt.git /tmp/dnstt
           (cd /tmp/dnstt/dnstt-client && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="-s -w" -o "$GITHUB_WORKSPACE/android/app/src/main/jniLibs/arm64-v8a/libdnstt.so" .)
+          (cd /tmp/dnstt/dnstt-client && CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -ldflags="-s -w" -o "$GITHUB_WORKSPACE/android/app/src/main/jniLibs/armeabi-v7a/libdnstt.so" .)
           rm -rf /tmp/dnstt
-          # Psiphon ConsoleClient (pure Go standalone binary, avoids go.Seq clash with libv2ray.aar)
+          # Psiphon ConsoleClient (pure Go standalone binary)
           git clone --depth 1 https://github.com/Psiphon-Labs/psiphon-tunnel-core.git /tmp/psiphon
           (cd /tmp/psiphon/ConsoleClient && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="-s -w" -o "$GITHUB_WORKSPACE/android/app/src/main/jniLibs/arm64-v8a/libpsiphon.so" .)
+          (cd /tmp/psiphon/ConsoleClient && CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -ldflags="-s -w" -o "$GITHUB_WORKSPACE/android/app/src/main/jniLibs/armeabi-v7a/libpsiphon.so" .)
           rm -rf /tmp/psiphon
-          chmod +x android/app/src/main/jniLibs/arm64-v8a/libdnstt.so android/app/src/main/jniLibs/arm64-v8a/libpsiphon.so
-          ls -lh android/app/src/main/jniLibs/arm64-v8a/
+          chmod +x android/app/src/main/jniLibs/*/libdnstt.so android/app/src/main/jniLibs/*/libpsiphon.so
+          ls -lh android/app/src/main/jniLibs/*/
 
       - name: Ensure Android Gradle wrapper
         run: |
@@ -82,11 +87,17 @@ jobs:
       - name: Run unit tests
         run: flutter test
 
-      - name: Build release APK (arm64-v8a)
-        run: flutter build apk --release --target-platform android-arm64 --split-per-abi
+      - name: Build release APKs (arm64-v8a + armeabi-v7a for phones & Android TV)
+        run: flutter build apk --release --target-platform android-arm,android-arm64 --split-per-abi
 
-      - name: Upload APK artifact
+      - name: Upload arm64-v8a APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: ndikavpn-arm64-release
-          path: build/app/outputs/flutter-apk/*.apk
+          path: build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+
+      - name: Upload armeabi-v7a APK artifact (Android TV 32-bit)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ndikavpn-armv7-release
+          path: build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk

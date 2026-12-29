@@ -565,9 +565,10 @@ class _ShareNetScreenState extends State<ShareNetScreen> {
                               '• Semua trafik Hotspot (Netflix, game, UDP, DNS port 53) langsung lewat antarmuka TUN VPN di kernel Android.\n'
                               '• IPv6 otomatis diblokir saat VPN IPv4-only agar tidak bocor.\n'
                               '• Perangkat lain tidak perlu atur proxy sama sekali — kecepatan identik dengan HP utama.'
-                          : '• Untuk HP / Android TV lain (rekomendasi untuk Netflix & game): pasang ndikavpn di perangkat kedua → Scan QR "Client Mode" di atas (atau tempel link SOCKS5) → Hubungkan. Tanpa atur proxy Wi-Fi, semua TCP+UDP+DNS lewat tunnel penuh.\n'
-                              '• Untuk Laptop / Browser: atur Wi-Fi Proxy Manual ke IP ${ip.isEmpty ? "<IP Hotspot>" : ip} Port $httpPort (atau mode Otomatis dengan URL PAC).\n'
-                              '• Nyalakan Share Net dulu sebelum Hubungkan VPN agar Xray membuka inbound HTTP & SOCKS5 langsung di core Go.',
+                          : '• Untuk HP lain: sambung Hotspot → buka ndikavpn → Pindai QR "Client Mode" di atas.\n'
+                              '• Untuk Android TV (tanpa kamera): sambung Hotspot → buka ndikavpn → tekan "Sambung ke Hotspot HP (TV / Tanpa Kamera)" di Beranda (auto-deteksi tanpa ketik proxy!).\n'
+                              '• Untuk Laptop / Browser: atur Wi-Fi Proxy Manual ke IP ${ip.isEmpty ? "<IP Hotspot>" : ip} Port $httpPort (atau URL PAC).\n'
+                              '• Nyalakan Share Net dulu sebelum Hubungkan VPN agar mode Native Xray Go (Full UDP • Netflix aman) aktif.',
                       style: TextStyle(
                         fontSize: 12.8,
                         color: p.textSecondary,

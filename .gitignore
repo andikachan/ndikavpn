@@ -24,3 +24,6 @@ android/app/libs/*.aar
 android/app/src/main/jniLibs/arm64-v8a/libhysteria.so
 android/app/src/main/jniLibs/arm64-v8a/libdnstt.so
 android/app/src/main/jniLibs/arm64-v8a/libpsiphon.so
+android/app/src/main/jniLibs/armeabi-v7a/libhysteria.so
+android/app/src/main/jniLibs/armeabi-v7a/libdnstt.so
+android/app/src/main/jniLibs/armeabi-v7a/libpsiphon.so

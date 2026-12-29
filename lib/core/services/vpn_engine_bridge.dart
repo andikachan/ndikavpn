@@ -136,6 +136,14 @@ class VpnEngineBridge {
     }
   }
 
+  Future<String> getWifiGatewayIp() async {
+    try {
+      return await _methods.invokeMethod<String>('getWifiGatewayIp') ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
+
   Future<bool> openHotspotSettings() async {
     try {
       return await _methods.invokeMethod<bool>('openHotspotSettings') ?? false;
