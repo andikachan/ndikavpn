@@ -95,7 +95,7 @@ class VpnEngineBridge {
     } catch (_) {}
   }
 
-  Future<bool> setShareNet({
+  Future<Map<String, dynamic>> setShareNet({
     required bool enabled,
     required String mode,
     required int httpPort,
@@ -104,7 +104,7 @@ class VpnEngineBridge {
     required String pass,
   }) async {
     try {
-      final res = await _methods.invokeMethod<bool>(
+      final res = await _methods.invokeMapMethod<String, dynamic>(
         'setShareNet',
         <String, dynamic>{
           'enabled': enabled,
@@ -115,7 +115,26 @@ class VpnEngineBridge {
           'pass': pass,
         },
       );
-      return res ?? false;
+      return res ?? const <String, dynamic>{'running': false};
+    } catch (e) {
+      return <String, dynamic>{'running': false, 'error': e.toString()};
+    }
+  }
+
+  Future<Map<String, dynamic>> getShareNetStatus() async {
+    try {
+      final res = await _methods.invokeMapMethod<String, dynamic>(
+        'getShareNetStatus',
+      );
+      return res ?? const <String, dynamic>{'running': false};
+    } catch (_) {
+      return const <String, dynamic>{'running': false};
+    }
+  }
+
+  Future<bool> openHotspotSettings() async {
+    try {
+      return await _methods.invokeMethod<bool>('openHotspotSettings') ?? false;
     } catch (_) {
       return false;
     }

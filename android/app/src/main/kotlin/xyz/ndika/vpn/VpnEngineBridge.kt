@@ -17,6 +17,7 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import org.json.JSONObject
 import xyz.ndika.vpn.service.NdikaVpnService
+import xyz.ndika.vpn.service.ShareNetManager
 import xyz.ndika.vpn.service.XrayConfigBuilder
 import java.io.File
 import java.security.MessageDigest
@@ -136,6 +137,12 @@ class VpnEngineBridge(
                     putExtra(NdikaVpnService.EXTRA_IPV6, settings["ipv6Enabled"] as? Boolean ?: false)
                     putExtra(NdikaVpnService.EXTRA_APP_ROUTING_MODE, (settings["appRoutingMode"] as? String) ?: "all")
                     putStringArrayListExtra(NdikaVpnService.EXTRA_ROUTED_PACKAGES, routed)
+                    putExtra(NdikaVpnService.EXTRA_SHARE_NET_ENABLED, settings["shareNetEnabled"] as? Boolean ?: false)
+                    putExtra(NdikaVpnService.EXTRA_SHARE_NET_MODE, (settings["shareNetMode"] as? String) ?: "nonroot")
+                    putExtra(NdikaVpnService.EXTRA_SHARE_NET_HTTP_PORT, (settings["shareNetHttpPort"] as? Number)?.toInt() ?: 10809)
+                    putExtra(NdikaVpnService.EXTRA_SHARE_NET_BASIC_AUTH, settings["shareNetBasicAuth"] as? Boolean ?: false)
+                    putExtra(NdikaVpnService.EXTRA_SHARE_NET_USER, (settings["shareNetUser"] as? String).orEmpty())
+                    putExtra(NdikaVpnService.EXTRA_SHARE_NET_PASS, (settings["shareNetPass"] as? String).orEmpty())
                 }
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -153,7 +160,57 @@ class VpnEngineBridge(
                 })
                 result.success(true)
             }
-            "setShareNet" -> result.success(false)
+            "setShareNet" -> {
+                val args = call.arguments as? Map<String, Any?> ?: emptyMap()
+                val enabled = args["enabled"] as? Boolean ?: false
+                val mode = (args["mode"] as? String) ?: "nonroot"
+                val httpPort = (args["httpPort"] as? Number)?.toInt() ?: 10809
+                val basicAuth = args["basicAuth"] as? Boolean ?: false
+                val user = (args["user"] as? String).orEmpty()
+                val pass = (args["pass"] as? String).orEmpty()
+                if (!enabled) {
+                    ShareNetManager.stop { tag, msg ->
+                        emit(mapOf("type" to "log", "level" to "normal", "tag" to tag, "message" to msg))
+                    }
+                    result.success(ShareNetManager.status())
+                } else {
+                    Thread {
+                        val st = ShareNetManager.start(
+                            mode = mode,
+                            httpPort = httpPort,
+                            basicAuth = basicAuth,
+                            user = user,
+                            pass = pass,
+                            xrayServingLan = NdikaVpnService.xrayServingLan && mode == "nonroot"
+                        ) { tag, msg ->
+                            emit(mapOf("type" to "log", "level" to "normal", "tag" to tag, "message" to msg))
+                        }
+                        mainHandler.post { result.success(st) }
+                    }.start()
+                }
+            }
+            "getShareNetStatus" -> result.success(ShareNetManager.status())
+            "openHotspotSettings" -> {
+                val tried = runCatching {
+                    activity.startActivity(Intent("android.settings.TETHER_SETTINGS"))
+                    true
+                }.getOrElse {
+                    runCatching {
+                        val intent = Intent().setClassName(
+                            "com.android.settings",
+                            "com.android.settings.TetherSettings"
+                        )
+                        activity.startActivity(intent)
+                        true
+                    }.getOrElse {
+                        runCatching {
+                            activity.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))
+                            true
+                        }.getOrDefault(false)
+                    }
+                }
+                result.success(tried)
+            }
             "isIgnoringBattery" -> {
                 val pm = activity.getSystemService(Context.POWER_SERVICE) as PowerManager
                 result.success(pm.isIgnoringBatteryOptimizations(activity.packageName))

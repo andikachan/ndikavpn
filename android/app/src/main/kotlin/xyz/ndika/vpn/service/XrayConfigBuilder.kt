@@ -93,7 +93,7 @@ object XrayConfigBuilder {
             put("stats", JSONObject())
             put("log", JSONObject().put("loglevel", "warning"))
             put("policy", buildPolicy())
-            put("inbounds", buildInbounds(mtu))
+            put("inbounds", buildInbounds(mtu, settings))
             put("outbounds", JSONArray().apply {
                 put(proxyOutbound)
                 put(JSONObject().apply {
@@ -231,15 +231,34 @@ object XrayConfigBuilder {
         })
     }
 
-    private fun buildInbounds(mtu: Int): JSONArray = JSONArray().apply {
+    private fun buildInbounds(mtu: Int, settings: Map<String, Any?>): JSONArray = JSONArray().apply {
+        val shareEnabled = settings["shareNetEnabled"] as? Boolean ?: false
+        val shareMode = (settings["shareNetMode"] as? String)?.lowercase() ?: "nonroot"
+        val shareLan = shareEnabled && shareMode == "nonroot"
+        val listenAddr = if (shareLan) "0.0.0.0" else "127.0.0.1"
+        val httpPort = ShareNetManager.resolveHttpPort(
+            (settings["shareNetHttpPort"] as? Number)?.toInt() ?: 10809
+        )
+        val basicAuth = settings["shareNetBasicAuth"] as? Boolean ?: false
+        val authUser = (settings["shareNetUser"] as? String)?.trim().orEmpty()
+        val authPass = (settings["shareNetPass"] as? String).orEmpty()
+
         put(buildTunInbound(mtu))
         put(JSONObject().apply {
             put("tag", "socks")
-            put("listen", "127.0.0.1")
+            put("listen", listenAddr)
             put("port", 10808)
             put("protocol", "socks")
             put("settings", JSONObject().apply {
-                put("auth", "noauth")
+                if (shareLan && basicAuth && (authUser.isNotEmpty() || authPass.isNotEmpty())) {
+                    put("auth", "password")
+                    put("accounts", JSONArray().put(JSONObject().apply {
+                        put("user", authUser)
+                        put("pass", authPass)
+                    }))
+                } else {
+                    put("auth", "noauth")
+                }
                 put("udp", true)
                 put("userLevel", 8)
             })
@@ -252,6 +271,32 @@ object XrayConfigBuilder {
                 })
             })
         })
+        if (shareLan) {
+            put(JSONObject().apply {
+                put("tag", "http-share")
+                put("listen", "0.0.0.0")
+                put("port", httpPort)
+                put("protocol", "http")
+                put("settings", JSONObject().apply {
+                    put("allowTransparent", false)
+                    put("userLevel", 8)
+                    if (basicAuth && (authUser.isNotEmpty() || authPass.isNotEmpty())) {
+                        put("accounts", JSONArray().put(JSONObject().apply {
+                            put("user", authUser)
+                            put("pass", authPass)
+                        }))
+                    }
+                })
+                put("sniffing", JSONObject().apply {
+                    put("enabled", true)
+                    put("destOverride", JSONArray().apply {
+                        put("http")
+                        put("tls")
+                        put("quic")
+                    })
+                })
+            })
+        }
     }
 
     private fun buildDns(settings: Map<String, Any?>): JSONObject {

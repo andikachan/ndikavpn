@@ -47,12 +47,26 @@ class NdikaVpnService : VpnService() {
         const val EXTRA_IPV6 = "ipv6"
         const val EXTRA_APP_ROUTING_MODE = "app_routing_mode"
         const val EXTRA_ROUTED_PACKAGES = "routed_packages"
+        const val EXTRA_SHARE_NET_ENABLED = "share_net_enabled"
+        const val EXTRA_SHARE_NET_MODE = "share_net_mode"
+        const val EXTRA_SHARE_NET_HTTP_PORT = "share_net_http_port"
+        const val EXTRA_SHARE_NET_BASIC_AUTH = "share_net_basic_auth"
+        const val EXTRA_SHARE_NET_USER = "share_net_user"
+        const val EXTRA_SHARE_NET_PASS = "share_net_pass"
 
         private const val CHANNEL_ID = "ndikavpn_tunnel"
         private const val NOTIFICATION_ID = 1001
 
         @Volatile
         var isRunning: Boolean = false
+            private set
+
+        @Volatile
+        var currentEngine: String = "xray"
+            private set
+
+        @Volatile
+        var xrayServingLan: Boolean = false
             private set
 
         private val coreEnvReady = AtomicBoolean(false)
@@ -111,16 +125,20 @@ class NdikaVpnService : VpnService() {
                 lastPingMs = null
 
                 if (activeEngine == "openvpn") {
+                    currentEngine = "openvpn"
+                    xrayServingLan = false
                     emitLog("essential", "OVPN3", "Memulai OpenVPN 3 Core untuk $activeProfileName...")
                     val runner = OpenVpn3Runner(
                         vpnService = this,
                         onState = { status, msg ->
                             if (status == "connected") {
                                 isRunning = true
+                                maybeStartShareNet(intent)
                                 startStatsLoop(exec)
                                 updateNotification("Terhubung • $activeProfileName")
                             } else if (status == "disconnected" || status == "failed") {
                                 isRunning = false
+                                ShareNetManager.stop { tag, m -> emitLog("normal", tag, m) }
                             }
                             VpnEngineBridge.emit(
                                 mapOf("type" to "state", "status" to status, "message" to msg)
@@ -173,6 +191,11 @@ class NdikaVpnService : VpnService() {
                 }
 
                 isRunning = true
+                currentEngine = activeEngine
+                val shareEnabled = intent.getBooleanExtra(EXTRA_SHARE_NET_ENABLED, false)
+                val shareMode = intent.getStringExtra(EXTRA_SHARE_NET_MODE) ?: "nonroot"
+                xrayServingLan = (activeEngine == "xray" && shareEnabled && shareMode == "nonroot")
+                maybeStartShareNet(intent)
                 VpnEngineBridge.emit(
                     mapOf(
                         "type" to "state",
@@ -376,8 +399,27 @@ class NdikaVpnService : VpnService() {
         }
     }
 
+    private fun maybeStartShareNet(intent: Intent) {
+        if (!intent.getBooleanExtra(EXTRA_SHARE_NET_ENABLED, false)) return
+        val mode = intent.getStringExtra(EXTRA_SHARE_NET_MODE) ?: "nonroot"
+        val port = intent.getIntExtra(EXTRA_SHARE_NET_HTTP_PORT, 10809)
+        val basicAuth = intent.getBooleanExtra(EXTRA_SHARE_NET_BASIC_AUTH, false)
+        val user = intent.getStringExtra(EXTRA_SHARE_NET_USER).orEmpty()
+        val pass = intent.getStringExtra(EXTRA_SHARE_NET_PASS).orEmpty()
+        ShareNetManager.start(
+            mode = mode,
+            httpPort = port,
+            basicAuth = basicAuth,
+            user = user,
+            pass = pass,
+            xrayServingLan = xrayServingLan
+        ) { tag, msg -> emitLog("normal", tag, msg) }
+    }
+
     private fun teardownAllEngines() {
         isRunning = false
+        xrayServingLan = false
+        runCatching { ShareNetManager.stop { tag, msg -> emitLog("normal", tag, msg) } }
         runCatching { coreController?.stopLoop() }
         coreController = null
         runCatching { sshRunner?.stop() }
