@@ -15,8 +15,10 @@ import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import org.json.JSONObject
 import xyz.ndika.vpn.service.NdikaVpnService
 import xyz.ndika.vpn.service.XrayConfigBuilder
+import java.io.File
 import java.security.MessageDigest
 
 class VpnEngineBridge(
@@ -53,13 +55,7 @@ class VpnEngineBridge(
     override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
         eventSink = events
         if (NdikaVpnService.isRunning) {
-            emit(
-                mapOf(
-                    "type" to "state",
-                    "status" to "connected",
-                    "message" to "Terhubung"
-                )
-            )
+            emit(mapOf("type" to "state", "status" to "connected", "message" to "Terhubung"))
         }
     }
 
@@ -67,20 +63,22 @@ class VpnEngineBridge(
         eventSink = null
     }
 
-    private fun hasNativeCore(): Boolean {
-        return runCatching {
-            Class.forName("libv2ray.Libv2ray")
-            true
-        }.getOrDefault(false)
+    private fun hasAnyEngine(): Boolean {
+        val dir = File(activity.applicationInfo.nativeLibraryDir)
+        val hasXray = runCatching { Class.forName("libv2ray.Libv2ray"); true }.getOrDefault(false)
+        val hasHev = File(dir, "libhev-socks5-tunnel.so").exists()
+        val hasOvpn = File(dir, "libovpn3.so").exists()
+        val hasHy2 = File(dir, "libhysteria.so").exists()
+        return hasXray || hasHev || hasOvpn || hasHy2
     }
 
     @Suppress("UNCHECKED_CAST")
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
-            "isEngineAvailable" -> result.success(hasNativeCore())
+            "isEngineAvailable" -> result.success(hasAnyEngine())
             "getHardwareId" -> result.success(computeHardwareId())
             "prepareVpn" -> {
-                if (!hasNativeCore()) {
+                if (!hasAnyEngine()) {
                     result.success(false)
                     return
                 }
@@ -93,16 +91,6 @@ class VpnEngineBridge(
                 }
             }
             "startTunnel" -> {
-                if (!hasNativeCore()) {
-                    result.success(
-                        mapOf(
-                            "ok" to false,
-                            "code" to "ENGINE_NOT_ATTACHED",
-                            "message" to "Xray-core (libv2ray.aar) tidak ditemukan di build ini."
-                        )
-                    )
-                    return
-                }
                 val args = call.arguments as? Map<String, Any?> ?: emptyMap()
                 val profile = args["profile"] as? Map<String, Any?> ?: emptyMap()
                 val settings = args["settings"] as? Map<String, Any?> ?: emptyMap()
@@ -110,16 +98,25 @@ class VpnEngineBridge(
                     ?.mapNotNull { it as? Map<String, Any?> }
                     .orEmpty()
 
-                val built = XrayConfigBuilder.build(profile, settings, routingRules)
-                if (!built.ok) {
-                    result.success(
-                        mapOf(
-                            "ok" to false,
-                            "code" to built.errorCode,
-                            "message" to built.errorMessage
+                val protocol = (profile["protocol"] as? String)?.lowercase()?.trim().orEmpty()
+                val engine = when (protocol) {
+                    "ssh" -> "ssh"
+                    "hysteria2", "udpcustom" -> "hysteria"
+                    "psiphon" -> "psiphon"
+                    "openvpn" -> "openvpn"
+                    else -> "xray"
+                }
+
+                var configJson = ""
+                if (engine == "xray") {
+                    val built = XrayConfigBuilder.build(profile, settings, routingRules)
+                    if (!built.ok) {
+                        result.success(
+                            mapOf("ok" to false, "code" to built.errorCode, "message" to built.errorMessage)
                         )
-                    )
-                    return
+                        return
+                    }
+                    configJson = built.json
                 }
 
                 val routed = (settings["routedPackages"] as? List<*>)
@@ -129,7 +126,9 @@ class VpnEngineBridge(
 
                 val startIntent = Intent(activity, NdikaVpnService::class.java).apply {
                     action = NdikaVpnService.ACTION_START
-                    putExtra(NdikaVpnService.EXTRA_CONFIG_JSON, built.json)
+                    putExtra(NdikaVpnService.EXTRA_ENGINE, engine)
+                    putExtra(NdikaVpnService.EXTRA_CONFIG_JSON, configJson)
+                    putExtra(NdikaVpnService.EXTRA_PROFILE_JSON, JSONObject(profile).toString())
                     putExtra(NdikaVpnService.EXTRA_PROFILE_NAME, (profile["name"] as? String) ?: "ndikavpn")
                     putExtra(NdikaVpnService.EXTRA_MTU, (settings["mtu"] as? Number)?.toInt() ?: 1400)
                     putExtra(NdikaVpnService.EXTRA_DNS_PRIMARY, (settings["dnsPrimaryV4"] as? String) ?: "1.1.1.1")
@@ -145,18 +144,13 @@ class VpnEngineBridge(
                     activity.startService(startIntent)
                 }
                 result.success(
-                    mapOf(
-                        "ok" to true,
-                        "code" to "STARTING",
-                        "message" to "NdikaVpnService (Xray-core) dimulai."
-                    )
+                    mapOf("ok" to true, "code" to "STARTING", "message" to "NdikaVpnService ($engine) dimulai.")
                 )
             }
             "stopTunnel" -> {
-                val stopIntent = Intent(activity, NdikaVpnService::class.java).apply {
+                activity.startService(Intent(activity, NdikaVpnService::class.java).apply {
                     action = NdikaVpnService.ACTION_STOP
-                }
-                activity.startService(stopIntent)
+                })
                 result.success(true)
             }
             "setShareNet" -> result.success(false)

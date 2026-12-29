@@ -57,5 +57,7 @@ flutter {
 
 dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
+    implementation("com.github.mwiede:jsch:2.28.9")
+    implementation("io.github.tim06:openvpn:1.1.3")
     implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.aar", "*.jar"))))
 }

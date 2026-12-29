@@ -24,14 +24,21 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Foreground Android VpnService powered by AndroidLibXrayLite (libv2ray.aar / Xray-core TUN).
+ * Unified foreground Android VpnService supporting ALL ndikavpn protocols:
+ * - Xray-core (libv2ray.aar): VLESS, VMess, Trojan, Shadowsocks, WireGuard, SOCKS5, HTTP
+ * - SSH + Payload + SSL/TLS-SNI + SlowDNS/DNSTT (JSch + libdnstt.so + hev-socks5-tunnel.aar)
+ * - Hysteria2 & UDP Custom (libhysteria.so + hev-socks5-tunnel.aar)
+ * - Psiphon (libpsiphon.so + hev-socks5-tunnel.aar)
+ * - OpenVPN 3 Core (libovpn3.so)
  */
 class NdikaVpnService : VpnService() {
 
     companion object {
         const val ACTION_START = "xyz.ndika.vpn.START"
         const val ACTION_STOP = "xyz.ndika.vpn.STOP"
+        const val EXTRA_ENGINE = "engine" // xray | ssh | hysteria | psiphon | openvpn
         const val EXTRA_CONFIG_JSON = "config_json"
+        const val EXTRA_PROFILE_JSON = "profile_json"
         const val EXTRA_PROFILE_NAME = "profile_name"
         const val EXTRA_MTU = "mtu"
         const val EXTRA_DNS_PRIMARY = "dns_primary"
@@ -52,10 +59,17 @@ class NdikaVpnService : VpnService() {
 
     private var vpnInterface: ParcelFileDescriptor? = null
     private var coreController: CoreController? = null
+    private var sshRunner: SshEngineRunner? = null
+    private var hysteriaRunner: HysteriaRunner? = null
+    private var psiphonRunner: PsiphonRunner? = null
+    private var openVpnRunner: OpenVpn3Runner? = null
+    private var activeEngine: String = "xray"
     private var worker: ScheduledExecutorService? = null
     private val stopping = AtomicBoolean(false)
     private var totalRx: Long = 0L
     private var totalTx: Long = 0L
+    private var prevTxCounter: Long = 0L
+    private var prevRxCounter: Long = 0L
     private var activeProfileName: String = "ndikavpn"
     private var tickCount: Long = 0L
     private var lastPingMs: Int? = null
@@ -67,31 +81,62 @@ class NdikaVpnService : VpnService() {
                 return START_NOT_STICKY
             }
             ACTION_START -> {
-                val configJson = intent.getStringExtra(EXTRA_CONFIG_JSON).orEmpty()
-                if (configJson.isEmpty()) {
-                    emitFailed("EMPTY_CONFIG", "Konfigurasi Xray kosong.")
-                    stopSelf()
-                    return START_NOT_STICKY
-                }
                 stopping.set(false)
+                activeEngine = intent.getStringExtra(EXTRA_ENGINE) ?: "xray"
                 activeProfileName = intent.getStringExtra(EXTRA_PROFILE_NAME) ?: "ndikavpn"
                 ensureChannel()
                 startForeground(NOTIFICATION_ID, buildNotification("Menghubungkan ke $activeProfileName..."))
-                startTunnelAsync(intent, configJson)
+                startTunnelAsync(intent)
                 return START_STICKY
             }
         }
         return START_NOT_STICKY
     }
 
-    private fun startTunnelAsync(intent: Intent, configJson: String) {
+    private fun startTunnelAsync(intent: Intent) {
         val exec = worker ?: Executors.newSingleThreadScheduledExecutor().also { worker = it }
         exec.execute {
             try {
-                // Ensure previous instance is stopped before restarting
-                teardownCoreAndTun()
+                teardownAllEngines()
+                val mtu = intent.getIntExtra(EXTRA_MTU, 1400).coerceIn(1280, 1500)
+                val profileJson = intent.getStringExtra(EXTRA_PROFILE_JSON).orEmpty()
+                val configJson = intent.getStringExtra(EXTRA_CONFIG_JSON).orEmpty()
 
-                emitLog("essential", "VPN", "Membangun antarmuka TUN untuk $activeProfileName...")
+                totalRx = 0L
+                totalTx = 0L
+                prevTxCounter = 0L
+                prevRxCounter = 0L
+                tickCount = 0L
+                lastPingMs = null
+
+                if (activeEngine == "openvpn") {
+                    emitLog("essential", "OVPN3", "Memulai OpenVPN 3 Core untuk $activeProfileName...")
+                    val runner = OpenVpn3Runner(
+                        vpnService = this,
+                        onState = { status, msg ->
+                            if (status == "connected") {
+                                isRunning = true
+                                startStatsLoop(exec)
+                                updateNotification("Terhubung • $activeProfileName")
+                            } else if (status == "disconnected" || status == "failed") {
+                                isRunning = false
+                            }
+                            VpnEngineBridge.emit(
+                                mapOf("type" to "state", "status" to status, "message" to msg)
+                            )
+                        },
+                        onLog = { tag, msg -> emitLog("normal", tag, msg) }
+                    )
+                    openVpnRunner = runner
+                    if (!runner.start(profileJson, activeProfileName, mtu)) {
+                        emitFailed("OVPN_START_ERROR", "Gagal memulai OpenVPN 3 Core.")
+                        teardownAllEngines()
+                        stopSelfClean()
+                    }
+                    return@execute
+                }
+
+                emitLog("essential", "VPN", "Membangun antarmuka TUN ($activeEngine) untuk $activeProfileName...")
                 val pfd = establishTun(intent)
                 if (pfd == null) {
                     emitFailed("TUN_ESTABLISH_FAILED", "Android menolak pembuatan antarmuka TUN. Pastikan tidak ada VPN lain yang aktif.")
@@ -100,52 +145,77 @@ class NdikaVpnService : VpnService() {
                 }
                 vpnInterface = pfd
 
-                initXrayEnv()
-                val controller = Libv2ray.newCoreController(object : CoreCallbackHandler {
-                    override fun startup(): Long {
-                        emitLog("normal", "XRAY", "Core started (${Libv2ray.checkVersionX()})")
-                        return 0L
+                val ok: Boolean = when (activeEngine) {
+                    "ssh" -> {
+                        val runner = SshEngineRunner(this) { tag, msg -> emitLog("normal", tag, msg) }
+                        sshRunner = runner
+                        runner.start(profileJson, pfd.fd, mtu)
                     }
-
-                    override fun shutdown(): Long {
-                        emitLog("normal", "XRAY", "Core stopped")
-                        return 0L
+                    "hysteria" -> {
+                        val runner = HysteriaRunner(this) { tag, msg -> emitLog("normal", tag, msg) }
+                        hysteriaRunner = runner
+                        runner.start(profileJson, pfd.fd, mtu)
                     }
-
-                    override fun onEmitStatus(l: Long, s: String?): Long {
-                        if (!s.isNullOrBlank()) {
-                            emitLog("detailed", "XRAY", s)
-                        }
-                        return 0L
+                    "psiphon" -> {
+                        val runner = PsiphonRunner(this) { tag, msg -> emitLog("normal", tag, msg) }
+                        psiphonRunner = runner
+                        runner.start(profileJson, pfd.fd, mtu)
                     }
-                })
-                coreController = controller
+                    else -> startXrayCore(configJson, pfd.fd)
+                }
 
-                emitLog("normal", "XRAY", "Menjalankan Xray-core dengan TUN fd=${pfd.fd}...")
-                controller.startLoop(configJson, pfd.fd)
+                if (!ok) {
+                    emitFailed("${activeEngine.uppercase()}_START_ERROR", "Gagal menjalankan engine $activeEngine. Periksa tab Log.")
+                    teardownAllEngines()
+                    stopSelfClean()
+                    return@execute
+                }
 
-                totalRx = 0L
-                totalTx = 0L
-                tickCount = 0L
-                lastPingMs = null
                 isRunning = true
-
                 VpnEngineBridge.emit(
                     mapOf(
                         "type" to "state",
                         "status" to "connected",
-                        "message" to "Terhubung ke $activeProfileName"
+                        "message" to "Terhubung ke $activeProfileName (${activeEngine.uppercase()})"
                     )
                 )
                 updateNotification("Terhubung • $activeProfileName")
                 startStatsLoop(exec)
             } catch (e: Exception) {
-                emitLog("essential", "ERROR", "Gagal starten tunnel: ${e.message}")
-                emitFailed("XRAY_START_ERROR", e.message ?: "Gagal menjalankan Xray-core.")
-                teardownCoreAndTun()
+                emitLog("essential", "ERROR", "Gagal memulai tunnel: ${e.message}")
+                emitFailed("START_ERROR", e.message ?: "Gagal menjalankan engine VPN.")
+                teardownAllEngines()
                 stopSelfClean()
             }
         }
+    }
+
+    private fun startXrayCore(configJson: String, tunFd: Int): Boolean {
+        if (configJson.isEmpty()) {
+            emitLog("essential", "ERROR", "Konfigurasi Xray kosong.")
+            return false
+        }
+        initXrayEnv()
+        val controller = Libv2ray.newCoreController(object : CoreCallbackHandler {
+            override fun startup(): Long {
+                emitLog("normal", "XRAY", "Core started (${Libv2ray.checkVersionX()})")
+                return 0L
+            }
+
+            override fun shutdown(): Long {
+                emitLog("normal", "XRAY", "Core stopped")
+                return 0L
+            }
+
+            override fun onEmitStatus(l: Long, s: String?): Long {
+                if (!s.isNullOrBlank()) emitLog("detailed", "XRAY", s)
+                return 0L
+            }
+        })
+        coreController = controller
+        emitLog("normal", "XRAY", "Menjalankan Xray-core dengan TUN fd=$tunFd...")
+        controller.startLoop(configJson, tunFd)
+        return true
     }
 
     private fun initXrayEnv() {
@@ -181,9 +251,7 @@ class NdikaVpnService : VpnService() {
             .addRoute("0.0.0.0", 0)
             .addDnsServer(dnsPrimary)
 
-        if (dnsFallback != dnsPrimary) {
-            builder.addDnsServer(dnsFallback)
-        }
+        if (dnsFallback != dnsPrimary) builder.addDnsServer(dnsFallback)
         if (ipv6) {
             runCatching {
                 builder.addAddress("fd00:10::1", 126)
@@ -194,7 +262,6 @@ class NdikaVpnService : VpnService() {
             builder.setMetered(false)
         }
 
-        // Always bypass self on exclude/all mode to prevent routing loops
         val selfPkg = packageName
         when (routingMode) {
             "only" -> {
@@ -202,17 +269,13 @@ class NdikaVpnService : VpnService() {
                 if (filtered.isEmpty()) {
                     builder.addDisallowedApplication(selfPkg)
                 } else {
-                    for (pkg in filtered) {
-                        runCatching { builder.addAllowedApplication(pkg) }
-                    }
+                    for (pkg in filtered) runCatching { builder.addAllowedApplication(pkg) }
                 }
             }
             "exclude" -> {
                 runCatching { builder.addDisallowedApplication(selfPkg) }
                 for (pkg in packages) {
-                    if (pkg.isNotBlank()) {
-                        runCatching { builder.addDisallowedApplication(pkg) }
-                    }
+                    if (pkg.isNotBlank()) runCatching { builder.addDisallowedApplication(pkg) }
                 }
             }
             else -> {
@@ -229,32 +292,45 @@ class NdikaVpnService : VpnService() {
     private fun startStatsLoop(exec: ScheduledExecutorService) {
         exec.scheduleAtFixedRate({
             if (!isRunning || stopping.get()) return@scheduleAtFixedRate
-            val ctrl = coreController ?: return@scheduleAtFixedRate
             try {
-                val raw = ctrl.queryAllOutboundTrafficStats()
                 var rxBps = 0L
                 var txBps = 0L
-                if (!raw.isNullOrBlank()) {
-                    for (entry in raw.split(";")) {
-                        val parts = entry.split(",")
-                        if (parts.size == 3 && parts[0] == "proxy") {
-                            val value = parts[2].toLongOrNull() ?: 0L
-                            if (parts[1] == "downlink") rxBps += value
-                            if (parts[1] == "uplink") txBps += value
+
+                if (activeEngine == "xray") {
+                    val ctrl = coreController ?: return@scheduleAtFixedRate
+                    val raw = ctrl.queryAllOutboundTrafficStats()
+                    if (!raw.isNullOrBlank()) {
+                        for (entry in raw.split(";")) {
+                            val parts = entry.split(",")
+                            if (parts.size == 3 && parts[0] == "proxy") {
+                                val value = parts[2].toLongOrNull() ?: 0L
+                                if (parts[1] == "downlink") rxBps += value
+                                if (parts[1] == "uplink") txBps += value
+                            }
                         }
                     }
-                }
-                totalRx += rxBps
-                totalTx += txBps
-
-                // Probe real tunnel delay every 10 seconds
-                if (tickCount % 10L == 0L) {
-                    val delay = runCatching {
-                        ctrl.measureDelay("https://cp.cloudflare.com/generate_204")
-                    }.getOrNull()
-                    if (delay != null && delay > 0L) {
-                        lastPingMs = delay.toInt()
+                    totalRx += rxBps
+                    totalTx += txBps
+                    if (tickCount % 10L == 0L) {
+                        val delay = runCatching {
+                            ctrl.measureDelay("https://cp.cloudflare.com/generate_204")
+                        }.getOrNull()
+                        if (delay != null && delay > 0L) lastPingMs = delay.toInt()
                     }
+                } else {
+                    val (curTx, curRx) = when (activeEngine) {
+                        "ssh" -> sshRunner?.stats() ?: (0L to 0L)
+                        "hysteria" -> hysteriaRunner?.stats() ?: (0L to 0L)
+                        "psiphon" -> psiphonRunner?.stats() ?: (0L to 0L)
+                        "openvpn" -> openVpnRunner?.stats() ?: (0L to 0L)
+                        else -> 0L to 0L
+                    }
+                    txBps = (curTx - prevTxCounter).coerceAtLeast(0L)
+                    rxBps = (curRx - prevRxCounter).coerceAtLeast(0L)
+                    prevTxCounter = curTx
+                    prevRxCounter = curRx
+                    totalTx = curTx
+                    totalRx = curRx
                 }
                 tickCount++
 
@@ -284,30 +360,32 @@ class NdikaVpnService : VpnService() {
         worker = null
         if (exec != null) {
             exec.execute {
-                teardownCoreAndTun()
+                teardownAllEngines()
                 emitDisconnected()
                 stopSelfClean()
                 exec.shutdown()
             }
         } else {
-            teardownCoreAndTun()
+            teardownAllEngines()
             emitDisconnected()
             stopSelfClean()
         }
     }
 
-    private fun teardownCoreAndTun() {
+    private fun teardownAllEngines() {
         isRunning = false
-        val ctrl = coreController
+        runCatching { coreController?.stopLoop() }
         coreController = null
-        if (ctrl != null) {
-            runCatching { ctrl.stopLoop() }
-        }
-        val pfd = vpnInterface
+        runCatching { sshRunner?.stop() }
+        sshRunner = null
+        runCatching { hysteriaRunner?.stop() }
+        hysteriaRunner = null
+        runCatching { psiphonRunner?.stop() }
+        psiphonRunner = null
+        runCatching { openVpnRunner?.stop() }
+        openVpnRunner = null
+        runCatching { vpnInterface?.close() }
         vpnInterface = null
-        if (pfd != null) {
-            runCatching { pfd.close() }
-        }
     }
 
     private fun stopSelfClean() {
@@ -326,7 +404,7 @@ class NdikaVpnService : VpnService() {
     }
 
     override fun onDestroy() {
-        teardownCoreAndTun()
+        teardownAllEngines()
         worker?.shutdownNow()
         worker = null
         super.onDestroy()
@@ -334,33 +412,19 @@ class NdikaVpnService : VpnService() {
 
     private fun emitDisconnected() {
         VpnEngineBridge.emit(
-            mapOf(
-                "type" to "state",
-                "status" to "disconnected",
-                "message" to "Tunnel dihentikan."
-            )
+            mapOf("type" to "state", "status" to "disconnected", "message" to "Tunnel dihentikan.")
         )
     }
 
     private fun emitFailed(code: String, message: String) {
         VpnEngineBridge.emit(
-            mapOf(
-                "type" to "state",
-                "status" to "failed",
-                "errorCode" to code,
-                "message" to message
-            )
+            mapOf("type" to "state", "status" to "failed", "errorCode" to code, "message" to message)
         )
     }
 
     private fun emitLog(level: String, tag: String, message: String) {
         VpnEngineBridge.emit(
-            mapOf(
-                "type" to "log",
-                "level" to level,
-                "tag" to tag,
-                "message" to message
-            )
+            mapOf("type" to "log", "level" to level, "tag" to tag, "message" to message)
         )
     }
 
@@ -372,11 +436,7 @@ class NdikaVpnService : VpnService() {
 
     private fun ensureChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val ch = NotificationChannel(
-                CHANNEL_ID,
-                "ndikavpn Tunnel",
-                NotificationManager.IMPORTANCE_LOW
-            )
+            val ch = NotificationChannel(CHANNEL_ID, "ndikavpn Tunnel", NotificationManager.IMPORTANCE_LOW)
             getSystemService(NotificationManager::class.java)?.createNotificationChannel(ch)
         }
     }
@@ -388,14 +448,10 @@ class NdikaVpnService : VpnService() {
 
     private fun buildNotification(text: String): Notification {
         val openIntent = PendingIntent.getActivity(
-            this,
-            0,
-            Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE
+            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
         val stopIntent = PendingIntent.getService(
-            this,
-            1,
+            this, 1,
             Intent(this, NdikaVpnService::class.java).apply { action = ACTION_STOP },
             PendingIntent.FLAG_IMMUTABLE
         )

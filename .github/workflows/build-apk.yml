@@ -16,6 +16,10 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: "3.29.3"
@@ -26,14 +30,36 @@ jobs:
         run: |
           flutter --version
           java -version
+          go version
 
-      - name: Download AndroidLibXrayLite (Xray-core libv2ray.aar)
+      - name: Download prebuilt native VPN engines (Xray, hev-socks5-tunnel, Hysteria2)
         run: |
-          mkdir -p android/app/libs
+          mkdir -p android/app/libs android/app/src/main/jniLibs/arm64-v8a
           curl -fL --retry 3 \
             -o android/app/libs/libv2ray.aar \
             "https://github.com/2dust/AndroidLibXrayLite/releases/download/v26.12.22/libv2ray.aar"
-          ls -lh android/app/libs/libv2ray.aar
+          curl -fL --retry 3 \
+            -o android/app/libs/hev-socks5-tunnel.aar \
+            "https://github.com/heiher/hev-socks5-tunnel/releases/download/2.21.0/hev-socks5-tunnel.aar"
+          curl -fL --retry 3 \
+            -o android/app/src/main/jniLibs/arm64-v8a/libhysteria.so \
+            "https://github.com/apernet/hysteria/releases/download/app%2Fv2.14.1/hysteria-android-arm64"
+          chmod +x android/app/src/main/jniLibs/arm64-v8a/libhysteria.so
+          ls -lh android/app/libs/ android/app/src/main/jniLibs/arm64-v8a/
+
+      - name: Build SlowDNS (dnstt-client) and Psiphon ConsoleClient (arm64)
+        run: |
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a
+          # SlowDNS / DNSTT (pure Go, zero CGO needed)
+          git clone --depth 1 https://github.com/Mygod/dnstt.git /tmp/dnstt
+          (cd /tmp/dnstt/dnstt-client && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="-s -w" -o "$GITHUB_WORKSPACE/android/app/src/main/jniLibs/arm64-v8a/libdnstt.so" .)
+          rm -rf /tmp/dnstt
+          # Psiphon ConsoleClient (pure Go standalone binary, avoids go.Seq clash with libv2ray.aar)
+          git clone --depth 1 https://github.com/Psiphon-Labs/psiphon-tunnel-core.git /tmp/psiphon
+          (cd /tmp/psiphon/ConsoleClient && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="-s -w" -o "$GITHUB_WORKSPACE/android/app/src/main/jniLibs/arm64-v8a/libpsiphon.so" .)
+          rm -rf /tmp/psiphon
+          chmod +x android/app/src/main/jniLibs/arm64-v8a/libdnstt.so android/app/src/main/jniLibs/arm64-v8a/libpsiphon.so
+          ls -lh android/app/src/main/jniLibs/arm64-v8a/
 
       - name: Ensure Android Gradle wrapper
         run: |
