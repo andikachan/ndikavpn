@@ -1,0 +1,285 @@
+{
+  "source": "Compiled carrier reference (Indonesia & major global MCC/MNC)",
+  "operators": [
+    {
+      "mcc": "510",
+      "mnc": "10",
+      "brand": "Telkomsel",
+      "country": "Indonesia",
+      "iso": "ID"
+    },
+    {
+      "mcc": "510",
+      "mnc": "11",
+      "brand": "XL Axiata",
+      "country": "Indonesia",
+      "iso": "ID"
+    },
+    {
+      "mcc": "510",
+      "mnc": "01",
+      "brand": "Indosat Ooredoo Hutchison",
+      "country": "Indonesia",
+      "iso": "ID"
+    },
+    {
+      "mcc": "510",
+      "mnc": "21",
+      "brand": "Indosat Ooredoo Hutchison",
+      "country": "Indonesia",
+      "iso": "ID"
+    },
+    {
+      "mcc": "510",
+      "mnc": "89",
+      "brand": "Tri (3)",
+      "country": "Indonesia",
+      "iso": "ID"
+    },
+    {
+      "mcc": "510",
+      "mnc": "09",
+      "brand": "Smartfren",
+      "country": "Indonesia",
+      "iso": "ID"
+    },
+    {
+      "mcc": "510",
+      "mnc": "28",
+      "brand": "Smartfren",
+      "country": "Indonesia",
+      "iso": "ID"
+    },
+    {
+      "mcc": "510",
+      "mnc": "08",
+      "brand": "Axis",
+      "country": "Indonesia",
+      "iso": "ID"
+    },
+    {
+      "mcc": "510",
+      "mnc": "27",
+      "brand": "Ceria",
+      "country": "Indonesia",
+      "iso": "ID"
+    },
+    {
+      "mcc": "502",
+      "mnc": "12",
+      "brand": "Maxis",
+      "country": "Malaysia",
+      "iso": "MY"
+    },
+    {
+      "mcc": "502",
+      "mnc": "16",
+      "brand": "DiGi",
+      "country": "Malaysia",
+      "iso": "MY"
+    },
+    {
+      "mcc": "502",
+      "mnc": "19",
+      "brand": "Celcom",
+      "country": "Malaysia",
+      "iso": "MY"
+    },
+    {
+      "mcc": "502",
+      "mnc": "18",
+      "brand": "U Mobile",
+      "country": "Malaysia",
+      "iso": "MY"
+    },
+    {
+      "mcc": "525",
+      "mnc": "01",
+      "brand": "Singtel",
+      "country": "Singapore",
+      "iso": "SG"
+    },
+    {
+      "mcc": "525",
+      "mnc": "03",
+      "brand": "M1",
+      "country": "Singapore",
+      "iso": "SG"
+    },
+    {
+      "mcc": "525",
+      "mnc": "05",
+      "brand": "StarHub",
+      "country": "Singapore",
+      "iso": "SG"
+    },
+    {
+      "mcc": "515",
+      "mnc": "02",
+      "brand": "Globe",
+      "country": "Philippines",
+      "iso": "PH"
+    },
+    {
+      "mcc": "515",
+      "mnc": "03",
+      "brand": "Smart",
+      "country": "Philippines",
+      "iso": "PH"
+    },
+    {
+      "mcc": "515",
+      "mnc": "66",
+      "brand": "DITO",
+      "country": "Philippines",
+      "iso": "PH"
+    },
+    {
+      "mcc": "520",
+      "mnc": "03",
+      "brand": "AIS",
+      "country": "Thailand",
+      "iso": "TH"
+    },
+    {
+      "mcc": "520",
+      "mnc": "04",
+      "brand": "TrueMove H",
+      "country": "Thailand",
+      "iso": "TH"
+    },
+    {
+      "mcc": "520",
+      "mnc": "05",
+      "brand": "dtac",
+      "country": "Thailand",
+      "iso": "TH"
+    },
+    {
+      "mcc": "452",
+      "mnc": "04",
+      "brand": "Viettel",
+      "country": "Vietnam",
+      "iso": "VN"
+    },
+    {
+      "mcc": "452",
+      "mnc": "01",
+      "brand": "MobiFone",
+      "country": "Vietnam",
+      "iso": "VN"
+    },
+    {
+      "mcc": "452",
+      "mnc": "02",
+      "brand": "VinaPhone",
+      "country": "Vietnam",
+      "iso": "VN"
+    },
+    {
+      "mcc": "404",
+      "mnc": "45",
+      "brand": "Airtel",
+      "country": "India",
+      "iso": "IN"
+    },
+    {
+      "mcc": "405",
+      "mnc": "840",
+      "brand": "Jio",
+      "country": "India",
+      "iso": "IN"
+    },
+    {
+      "mcc": "440",
+      "mnc": "10",
+      "brand": "NTT Docomo",
+      "country": "Japan",
+      "iso": "JP"
+    },
+    {
+      "mcc": "440",
+      "mnc": "20",
+      "brand": "SoftBank",
+      "country": "Japan",
+      "iso": "JP"
+    },
+    {
+      "mcc": "450",
+      "mnc": "05",
+      "brand": "SK Telecom",
+      "country": "South Korea",
+      "iso": "KR"
+    },
+    {
+      "mcc": "286",
+      "mnc": "01",
+      "brand": "Turkcell",
+      "country": "Turkey",
+      "iso": "TR"
+    },
+    {
+      "mcc": "286",
+      "mnc": "02",
+      "brand": "Vodafone TR",
+      "country": "Turkey",
+      "iso": "TR"
+    },
+    {
+      "mcc": "724",
+      "mnc": "10",
+      "brand": "Vivo",
+      "country": "Brazil",
+      "iso": "BR"
+    },
+    {
+      "mcc": "724",
+      "mnc": "05",
+      "brand": "Claro",
+      "country": "Brazil",
+      "iso": "BR"
+    },
+    {
+      "mcc": "310",
+      "mnc": "260",
+      "brand": "T-Mobile",
+      "country": "United States",
+      "iso": "US"
+    },
+    {
+      "mcc": "310",
+      "mnc": "410",
+      "brand": "AT&T",
+      "country": "United States",
+      "iso": "US"
+    },
+    {
+      "mcc": "311",
+      "mnc": "480",
+      "brand": "Verizon",
+      "country": "United States",
+      "iso": "US"
+    },
+    {
+      "mcc": "604",
+      "mnc": "00",
+      "brand": "Orange Morocco",
+      "country": "Morocco",
+      "iso": "MA"
+    },
+    {
+      "mcc": "420",
+      "mnc": "01",
+      "brand": "STC",
+      "country": "Saudi Arabia",
+      "iso": "SA"
+    },
+    {
+      "mcc": "722",
+      "mnc": "310",
+      "brand": "Claro Argentina",
+      "country": "Argentina",
+      "iso": "AR"
+    }
+  ]
+}
