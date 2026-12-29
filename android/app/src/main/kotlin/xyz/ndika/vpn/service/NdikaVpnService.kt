@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.util.Base64
 import androidx.core.app.NotificationCompat
 import go.Seq
 import libv2ray.CoreCallbackHandler
@@ -224,10 +225,13 @@ class NdikaVpnService : VpnService() {
                 Seq.setContext(applicationContext)
                 val assetDir = filesDir.absolutePath
                 val rawKey = "$packageName:${Build.MODEL}:xudp"
-                val key = MessageDigest.getInstance("SHA-256")
+                val digest32 = MessageDigest.getInstance("SHA-256")
                     .digest(rawKey.toByteArray())
-                    .take(16)
-                    .joinToString("") { "%02x".format(it) }
+                // Xray common/xudp decodes BaseKey with base64.RawURLEncoding and requires exactly 32 bytes.
+                val key = Base64.encodeToString(
+                    digest32,
+                    Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
+                )
                 Libv2ray.initCoreEnv(assetDir, key)
             } catch (e: Exception) {
                 coreEnvReady.set(false)

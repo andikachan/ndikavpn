@@ -58,8 +58,18 @@ object XrayConfigBuilder {
             )
         }
 
-        val host = (profile["host"] as? String)?.trim().orEmpty()
-        val port = (profile["port"] as? Number)?.toInt() ?: 443
+        val rawHost = (profile["host"] as? String)?.trim().orEmpty()
+        var host = rawHost
+        var port = (profile["port"] as? Number)?.toInt() ?: 443
+        // Defensively split "host:port" (e.g. "104.18.8.196:443") so Xray never gets "ip:443:443".
+        if (host.contains(":") && !host.contains("[") && host.count { it == ':' } == 1) {
+            val maybeHost = host.substringBefore(":").trim()
+            val maybePort = host.substringAfter(":").trim().toIntOrNull()
+            if (maybeHost.isNotEmpty() && maybePort != null && maybePort in 1..65535) {
+                host = maybeHost
+                if (port <= 0) port = maybePort
+            }
+        }
         if (host.isEmpty()) {
             return BuildResult(
                 ok = false,

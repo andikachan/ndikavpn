@@ -93,7 +93,23 @@ class _ProfileEditorScreenState extends State<ProfileEditorScreen> {
 
   Future<void> _save() async {
     if (_saving) return;
-    final host = _host.text.trim();
+    var host = _host.text.trim();
+    var portText = _port.text.trim();
+    // Auto-split "host:port" (like HTTP Custom) when pasted into Host / IP field.
+    if (host.contains(':') &&
+        !host.contains('[') &&
+        ':'.allMatches(host).length == 1) {
+      final idx = host.indexOf(':');
+      final maybeHost = host.substring(0, idx).trim();
+      final maybePort = int.tryParse(host.substring(idx + 1).trim());
+      if (maybeHost.isNotEmpty &&
+          maybePort != null &&
+          maybePort >= 1 &&
+          maybePort <= 65535) {
+        host = maybeHost;
+        portText = '$maybePort';
+      }
+    }
     final raw = _rawConfig.text.trim();
     final needsHost = _protocol != VpnProtocol.openvpn &&
         _protocol != VpnProtocol.psiphon;
@@ -136,7 +152,7 @@ class _ProfileEditorScreenState extends State<ProfileEditorScreen> {
         name: _name.text.trim().isEmpty ? defaultName : _name.text.trim(),
         protocol: existing?.isLocked == true ? existing!.protocol : _protocol,
         host: host,
-        port: int.tryParse(_port.text.trim()) ?? 443,
+        port: int.tryParse(portText) ?? 443,
         username: _user.text.trim(),
         password: _pass.text,
         uuid: _uuid.text.trim(),
