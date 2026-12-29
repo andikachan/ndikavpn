@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import '../../core/l10n/app_strings.dart';
 import '../../core/models/vpn_profile.dart';
-import '../../core/models/vpn_protocol.dart';
 import '../../core/services/uri_parser.dart';
 import '../../core/state/logs_controller.dart';
 import '../../core/state/profiles_controller.dart';
