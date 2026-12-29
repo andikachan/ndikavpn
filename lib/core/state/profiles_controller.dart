@@ -31,8 +31,9 @@ class ProfilesController extends ChangeNotifier {
   }
 
   Future<void> load() async {
-    _profiles = await _storage.loadProfiles();
-    _subscriptions = await _storage.loadSubscriptions();
+    _profiles = List<VpnProfile>.from(await _storage.loadProfiles());
+    _subscriptions =
+        List<SubscriptionItem>.from(await _storage.loadSubscriptions());
     _activeProfileId = await _storage.loadActiveProfileId();
     if (_activeProfileId == null && _profiles.isNotEmpty) {
       _activeProfileId = _profiles.first.id;

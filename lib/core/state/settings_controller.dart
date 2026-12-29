@@ -23,7 +23,7 @@ class SettingsController extends ChangeNotifier {
 
   Future<void> load() async {
     _settings = await _storage.loadSettings();
-    _routingRules = await _storage.loadRoutingRules();
+    _routingRules = List<RoutingRule>.from(await _storage.loadRoutingRules());
     _loaded = true;
     notifyListeners();
   }

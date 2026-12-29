@@ -64,7 +64,7 @@ class StorageService {
         return _decodeProfiles(fallback);
       }
     } catch (_) {}
-    return const <VpnProfile>[];
+    return <VpnProfile>[];
   }
 
   Future<void> saveProfiles(List<VpnProfile> profiles) async {
@@ -102,7 +102,7 @@ class StorageService {
   Future<List<SubscriptionItem>> loadSubscriptions() async {
     final p = await _prefs;
     final raw = p.getString(_kSubscriptions);
-    if (raw == null || raw.isEmpty) return const <SubscriptionItem>[];
+    if (raw == null || raw.isEmpty) return <SubscriptionItem>[];
     try {
       final list = jsonDecode(raw) as List<dynamic>;
       return list
@@ -110,7 +110,7 @@ class StorageService {
           .map((e) => SubscriptionItem.fromJson(Map<String, dynamic>.from(e)))
           .toList();
     } catch (_) {
-      return const <SubscriptionItem>[];
+      return <SubscriptionItem>[];
     }
   }
 
@@ -125,7 +125,7 @@ class StorageService {
   Future<List<RoutingRule>> loadRoutingRules() async {
     final p = await _prefs;
     final raw = p.getString(_kRoutingRules);
-    if (raw == null || raw.isEmpty) return const <RoutingRule>[];
+    if (raw == null || raw.isEmpty) return <RoutingRule>[];
     try {
       final list = jsonDecode(raw) as List<dynamic>;
       return list
@@ -133,7 +133,7 @@ class StorageService {
           .map((e) => RoutingRule.fromJson(Map<String, dynamic>.from(e)))
           .toList();
     } catch (_) {
-      return const <RoutingRule>[];
+      return <RoutingRule>[];
     }
   }
 
